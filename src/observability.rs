@@ -167,6 +167,34 @@ fn response_progress(
     Progress::new(&context, &options.progress_options())
 }
 
+/// The response body with its bytes counted, the accounting handle and the decode options.
+///
+/// Every decode pipeline in this crate starts here: bytes are counted on the response body, and
+/// the accounting handle goes on to wrap the decoded items.
+fn counted_body(
+    format_name: &'static str,
+    response: reqwest::Response,
+    options: &ReqwestStreamOptions,
+) -> (
+    Progress,
+    http_streams_core::DecodeOptions,
+    impl futures::Stream<Item = Result<bytes::Bytes, std::io::Error>> + Send + 'static,
+) {
+    // Taken before `bytes_stream()` consumes the response.
+    let progress = response_progress(format_name, &response, options);
+
+    let decode_options = http_streams_core::DecodeOptions::new()
+        .max_obj_len(options.max_obj_len)
+        .buf_capacity(options.buf_capacity);
+
+    let bytes = http_streams_core::count_bytes(
+        futures::TryStreamExt::map_err(response.bytes_stream(), std::io::Error::other),
+        &progress,
+    );
+
+    (progress, decode_options, bytes)
+}
+
 /// The shared shape of every decode pipeline in this crate.
 ///
 /// Bytes are counted on the response body, items on the decoded stream, and the outermost
@@ -186,17 +214,7 @@ where
     // keep `T` out of every stored type, so callers are not forced to add an outlives bound to
     // their own public signatures.
 {
-    // Taken before `bytes_stream()` consumes the response.
-    let progress = response_progress(format.format_name(), &response, &options);
-
-    let decode_options = http_streams_core::DecodeOptions::new()
-        .max_obj_len(options.max_obj_len)
-        .buf_capacity(options.buf_capacity);
-
-    let bytes = http_streams_core::count_bytes(
-        futures::TryStreamExt::map_err(response.bytes_stream(), std::io::Error::other),
-        &progress,
-    );
+    let (progress, decode_options, bytes) = counted_body(format.format_name(), response, &options);
 
     let items = http_streams_core::decode_stream(
         bytes,
@@ -210,4 +228,40 @@ where
         progress,
         http_streams_core::Counting::Items,
     )
+}
+
+/// [`decode_response`] for the JSON array at `path`, with the envelope around it as a future.
+///
+/// The items are counted and reported as in [`decode_response`]; the envelope future is not
+/// part of the accounting.
+#[cfg(feature = "json")]
+pub fn decode_response_with_envelope<'b, E, T>(
+    response: reqwest::Response,
+    path: http_streams_core::JsonPath,
+    options: ReqwestStreamOptions,
+) -> (
+    impl futures::Stream<Item = crate::StreamBodyResult<T>> + Send + 'b,
+    impl std::future::Future<Output = crate::StreamBodyResult<E>> + Send + 'b,
+)
+where
+    E: for<'de> serde::Deserialize<'de> + 'b,
+    T: for<'de> serde::Deserialize<'de> + 'b,
+{
+    let (progress, decode_options, bytes) = counted_body(
+        http_streams_core::StreamFormat::format_name(
+            &http_streams_core::JsonArrayStreamFormat::new(),
+        ),
+        response,
+        &options,
+    );
+
+    let (items, envelope) =
+        http_streams_core::decode_json_array_with_envelope(bytes, path, &decode_options);
+
+    let items = http_streams_core::instrument(
+        Box::pin(items),
+        progress,
+        http_streams_core::Counting::Items,
+    );
+    (items, envelope)
 }
