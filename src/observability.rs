@@ -18,7 +18,7 @@ pub use http_streams_core::{
 use crate::StreamBodyError;
 
 /// The default read-buffer size, 8 KiB.
-pub(crate) const INITIAL_CAPACITY: usize = http_streams_core::DEFAULT_BUF_CAPACITY;
+pub const INITIAL_CAPACITY: usize = http_streams_core::DEFAULT_BUF_CAPACITY;
 
 const DEFAULT_PROGRESS_INTERVAL: Duration = http_streams_core::DEFAULT_PROGRESS_INTERVAL;
 
@@ -149,7 +149,7 @@ impl ReqwestStreamOptions {
 ///
 /// The URL is deliberately *not* recorded: it carries query strings and userinfo, which
 /// routinely means presigned-URL signatures and `?api_key=`.
-pub(crate) fn response_progress(
+fn response_progress(
     format: &'static str,
     response: &reqwest::Response,
     options: &ReqwestStreamOptions,
@@ -172,7 +172,7 @@ pub(crate) fn response_progress(
 /// Bytes are counted on the response body, items on the decoded stream, and the outermost
 /// wrapper owns error reporting, the outcome, and the `Drop` that notices a consumer which
 /// stopped reading early.
-pub(crate) fn decode_response<'b, T, FMT>(
+pub fn decode_response<'b, T, FMT>(
     response: reqwest::Response,
     format: FMT,
     options: ReqwestStreamOptions,
