@@ -206,7 +206,7 @@ decoding errors produced by the format itself:
 Alternatively, enable the `tracing` feature to have the library log them for you:
 
 ```toml
-reqwest-streams = { version = "0.19", features = ["json", "tracing"] }
+reqwest-streams = { version = "0.21", features = ["json", "tracing"] }
 ```
 
 Errors are then logged at the `ERROR` level on the `http_streams_core` target, so they can be
@@ -224,7 +224,7 @@ site can tell you how much of it actually arrived. Enable the `tracing` feature 
 library report that for you:
 
 ```toml
-reqwest-streams = { version = "0.19", features = ["json", "tracing"] }
+reqwest-streams = { version = "0.21", features = ["json", "tracing"] }
 ```
 
 At `INFO` every stream reports its totals once, when it ends:
