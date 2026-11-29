@@ -22,3 +22,21 @@ jobs:
       - run: cargo clippy --features json,csv,protobuf,arrow --all-targets -- -Dwarnings
       # Nor the no-format build, where anything the format modules drive shows up as dead code.
       - run: cargo clippy --no-default-features --all-targets -- -Dwarnings
+      # Each of the newer formats also has to build and pass on its own. The crate-level examples
+      # use `json`, so their doctests run only in the `--all-features` step above.
+      - run: |
+          for features in bytes text json; do
+            cargo clippy --no-default-features --features "$features" --all-targets -- -Dwarnings
+            cargo test --no-default-features --features "$features" --lib --tests
+          done
+  msrv:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rs/toolchain@v1
+        with:
+          profile: minimal
+          toolchain: "1.88"
+      - run: cargo +1.88 check --all-features --all-targets

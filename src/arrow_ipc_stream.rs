@@ -1,14 +1,12 @@
 use crate::observability;
 use crate::{ReqwestStreamOptions, StreamBodyResult};
 use arrow::array::RecordBatch;
-use async_trait::*;
 use http_streams_core::ArrowRecordBatchIpcStreamFormat;
 
 /// Extension trait for [`reqwest::Response`] that provides streaming support for the [Apache Arrow
 /// IPC format].
 ///
 /// [Apache Arrow IPC format]: https://arrow.apache.org/docs/format/Columnar.html#serialization-and-interprocess-communication-ipc
-#[async_trait]
 pub trait ArrowIpcStreamResponse {
     fn arrow_ipc_stream<'a>(
         self,
@@ -26,7 +24,6 @@ pub trait ArrowIpcStreamResponse {
     ) -> impl futures::Stream<Item = StreamBodyResult<RecordBatch>> + Send + 'a;
 }
 
-#[async_trait]
 impl ArrowIpcStreamResponse for reqwest::Response {
     /// Streams the response as batches of Arrow IPC messages.
     ///
@@ -37,7 +34,7 @@ impl ArrowIpcStreamResponse for reqwest::Response {
     ///
     /// ```rust,no_run
     /// use arrow::array::RecordBatch;
-    /// use futures::{prelude::*, stream::BoxStream as _};
+    /// use futures::prelude::*;
     /// use reqwest_streams::ArrowIpcStreamResponse as _;
     ///
     /// #[tokio::main]
@@ -55,7 +52,7 @@ impl ArrowIpcStreamResponse for reqwest::Response {
     fn arrow_ipc_stream<'a>(
         self,
         max_obj_len: usize,
-    ) -> impl futures::Stream<Item = StreamBodyResult<RecordBatch>>  + Send + 'a {
+    ) -> impl futures::Stream<Item = StreamBodyResult<RecordBatch>> + Send + 'a {
         self.arrow_ipc_stream_with_options(ReqwestStreamOptions::new().max_obj_len(max_obj_len))
     }
 
@@ -66,7 +63,6 @@ impl ArrowIpcStreamResponse for reqwest::Response {
         observability::decode_response(
             self,
             ArrowRecordBatchIpcStreamFormat::for_decoding(),
-            "arrow",
             options,
         )
     }
@@ -75,13 +71,13 @@ impl ArrowIpcStreamResponse for reqwest::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::TryStreamExt;
     use crate::test_client::*;
     use arrow::array::{Float64Array, Int64Array, StringArray};
     use arrow::datatypes::{DataType, Field, Schema, SchemaRef};
     use axum::{routing::*, Router};
     use axum_streams::*;
     use futures::stream;
+    use futures::TryStreamExt;
     use std::sync::Arc;
 
     fn generate_test_schema() -> SchemaRef {

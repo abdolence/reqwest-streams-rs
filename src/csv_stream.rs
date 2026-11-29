@@ -1,11 +1,9 @@
 use crate::observability;
 use crate::{ReqwestStreamOptions, StreamBodyResult};
-use async_trait::*;
 use http_streams_core::CsvStreamFormat;
 use serde::Deserialize;
 
 /// Extension trait for [`reqwest::Response`] that provides streaming support for the CSV format.
-#[async_trait]
 pub trait CsvStreamResponse {
     /// Streams the response as CSV, where each line is a CSV row.
     ///
@@ -20,7 +18,6 @@ pub trait CsvStreamResponse {
     /// # Example
     ///
     /// ```rust,no_run
-    /// use futures::stream::BoxStream as _;
     /// use reqwest_streams::CsvStreamResponse as _;
     /// use serde::{Deserialize, Serialize};
     ///
@@ -40,12 +37,12 @@ pub trait CsvStreamResponse {
     ///     Ok(())
     /// }
     /// ```
-    fn csv_stream<'a, 'b, T>(
+    fn csv_stream<'b, T>(
         self,
         max_obj_len: usize,
         with_csv_header: bool,
         delimiter: u8,
-    ) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de>;
 
@@ -56,7 +53,7 @@ pub trait CsvStreamResponse {
     ///
     /// This is the variant that gives you the observability hooks: see
     /// [`ReqwestStreamOptions::on_error`] and [`ReqwestStreamOptions::on_progress`].
-    fn csv_stream_with_options<'a, 'b, T>(
+    fn csv_stream_with_options<'b, T>(
         self,
         with_csv_header: bool,
         delimiter: u8,
@@ -66,14 +63,13 @@ pub trait CsvStreamResponse {
         T: for<'de> Deserialize<'de>;
 }
 
-#[async_trait]
 impl CsvStreamResponse for reqwest::Response {
-    fn csv_stream<'a, 'b, T>(
+    fn csv_stream<'b, T>(
         self,
         max_obj_len: usize,
         with_csv_header: bool,
         delimiter: u8,
-    ) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de>,
     {
@@ -84,7 +80,7 @@ impl CsvStreamResponse for reqwest::Response {
         )
     }
 
-    fn csv_stream_with_options<'a, 'b, T>(
+    fn csv_stream_with_options<'b, T>(
         self,
         with_csv_header: bool,
         delimiter: u8,
@@ -100,7 +96,6 @@ impl CsvStreamResponse for reqwest::Response {
         observability::decode_response(
             self,
             CsvStreamFormat::new(with_csv_header, delimiter),
-            "csv",
             options,
         )
     }
@@ -109,11 +104,11 @@ impl CsvStreamResponse for reqwest::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::TryStreamExt;
     use crate::test_client::*;
     use axum::{routing::*, Router};
     use axum_streams::*;
     use futures::stream;
+    use futures::TryStreamExt;
     use serde::Serialize;
 
     #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -167,7 +162,9 @@ mod tests {
 
         let app = Router::new().route(
             "/",
-            get(|| async { StreamBodyAs::new(axum_streams::CsvStreamFormat::new(true, b','), test_stream) }),
+            get(|| async {
+                StreamBodyAs::new(axum_streams::CsvStreamFormat::new(true, b','), test_stream)
+            }),
         );
 
         let client = TestClient::new(app).await;

@@ -28,6 +28,26 @@ macro_rules! cfg_csv {
     }
 }
 
+macro_rules! cfg_bytes {
+    ($($item:item)*) => {
+        $(
+            #[cfg(feature = "bytes")]
+            #[cfg_attr(docsrs, doc(cfg(feature = "bytes")))]
+            $item
+        )*
+    }
+}
+
+macro_rules! cfg_text {
+    ($($item:item)*) => {
+        $(
+            #[cfg(feature = "text")]
+            #[cfg_attr(docsrs, doc(cfg(feature = "text")))]
+            $item
+        )*
+    }
+}
+
 macro_rules! cfg_protobuf {
     ($($item:item)*) => {
         $(
@@ -49,7 +69,8 @@ macro_rules! cfg_formats {
                 feature = "json",
                 feature = "csv",
                 feature = "protobuf",
-                feature = "arrow"
+                feature = "arrow",
+                feature = "bytes"
             ))]
             $item
         )*

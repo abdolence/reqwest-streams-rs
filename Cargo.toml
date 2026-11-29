@@ -2,7 +2,7 @@
 categories = ["asynchronous", "network-programming", "web-programming"]
 description = "HTTP body streaming support for reqwest: JSON/CSV/Protobuf and others"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.88"
 homepage = "https://github.com/abdolence/reqwest-streams-rs"
 repository = "https://github.com/abdolence/reqwest-streams-rs"
 documentation = "https://docs.rs/reqwest-streams"
@@ -11,7 +11,7 @@ license = "Apache-2.0"
 name = "reqwest-streams"
 readme = "README.md"
 include = ["Cargo.toml", "src/**/*.rs", "README.md", "LICENSE"]
-version = "0.20.0"
+version = "0.21.0"
 
 [badges]
 maintenance = { status = "actively-developed" }
@@ -22,9 +22,8 @@ path = "src/lib.rs"
 
 [dependencies]
 bytes = "1"
-async-trait = "0.1"
 reqwest = { version = "0.13", features = ["stream"], default-features = false }
-http-streams-core = { version = "0.3" }
+http-streams-core = { version = "0.4" }
 serde = { version = "1", features = ["serde_derive"], optional = true }
 serde_json = { version = "1", optional = true }
 tokio-util = { version = "0.7", features = ["io", "codec"] }
@@ -42,6 +41,8 @@ csv = ["dep:csv", "dep:serde", "http-streams-core/csv"]
 protobuf = ["dep:prost", "http-streams-core/protobuf"]
 arrow = ["dep:arrow", "http-streams-core/arrow"]
 tracing = ["dep:tracing", "http-streams-core/tracing"]
+bytes = ["http-streams-core/bytes"]
+text = ["bytes", "http-streams-core/text"]
 
 [dev-dependencies]
 futures = "0.3"
@@ -53,11 +54,10 @@ prost = { version = "0.14", features = ["derive"] }
 serde = { version = "1", features = ["serde_derive"] }
 serde_json = { version = "1.0" }
 axum = "0.8"
-axum-streams = { version = "0.30", features = ["json", "csv", "protobuf", "arrow"] }
+axum-streams = { version = "0.31", features = ["json", "csv", "protobuf", "arrow", "text"] }
 tracing = { version = "0.1" }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-
-[build-dependencies]
+struct-path = "0.2.11"
 cargo-husky = { version = "1.5", default-features = false, features = ["run-for-all", "prepush-hook", "run-cargo-fmt"] }
 
 [[example]]
@@ -89,6 +89,16 @@ required-features = ["arrow"]
 name = "tracing-stream"
 path = "examples/tracing-stream.rs"
 required-features = ["json", "tracing"]
+
+[[example]]
+name = "text-stream"
+path = "examples/text-stream.rs"
+required-features = ["text"]
+
+[[example]]
+name = "json-nested-stream"
+path = "examples/json-nested-stream.rs"
+required-features = ["json"]
 
 [package.metadata.docs.rs]
 all-features = true

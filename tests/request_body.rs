@@ -1,5 +1,3 @@
-#![cfg(feature = "json")]
-
 //! Tests for streamed request bodies.
 //!
 //! Two kinds of check, and they prove different things.
@@ -14,18 +12,23 @@
 //! released `axum-streams` rather than a local path: a body this crate uploads is decoded by
 //! the extractor a real server would use, over a real socket.
 
+#[cfg(feature = "json")]
 use futures::StreamExt;
+#[cfg(feature = "json")]
 use reqwest_streams::{
     JsonStreamResponse, ReqwestStreamBody, ReqwestStreamBodyOptions, StreamBodyResult,
 };
+#[cfg(any(feature = "json", feature = "csv"))]
 use serde::{Deserialize, Serialize};
 
+#[cfg(any(feature = "json", feature = "csv"))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Item {
     id: u32,
     name: String,
 }
 
+#[cfg(any(feature = "json", feature = "csv"))]
 fn items() -> Vec<Item> {
     vec![
         Item {
@@ -39,6 +42,7 @@ fn items() -> Vec<Item> {
     ]
 }
 
+#[cfg(feature = "json")]
 async fn collect(body: ReqwestStreamBody) -> Vec<u8> {
     let mut out = Vec::new();
     let mut stream = body.into_stream();
@@ -49,6 +53,7 @@ async fn collect(body: ReqwestStreamBody) -> Vec<u8> {
 }
 
 /// Renders what `axum-streams` produces for the same input.
+#[cfg(feature = "json")]
 async fn axum_bytes(body: axum_streams::StreamBodyAs<'static>) -> Vec<u8> {
     use axum::response::IntoResponse;
 
@@ -60,6 +65,7 @@ async fn axum_bytes(body: axum_streams::StreamBodyAs<'static>) -> Vec<u8> {
     out
 }
 
+#[cfg(feature = "json")]
 #[tokio::test]
 async fn json_array_matches_the_server_encoder_byte_for_byte() {
     let ours = collect(ReqwestStreamBody::new(
@@ -79,6 +85,7 @@ async fn json_array_matches_the_server_encoder_byte_for_byte() {
     );
 }
 
+#[cfg(feature = "json")]
 #[tokio::test]
 async fn json_nl_matches_the_server_encoder_byte_for_byte() {
     let ours = collect(ReqwestStreamBody::new(
@@ -100,6 +107,7 @@ async fn json_nl_matches_the_server_encoder_byte_for_byte() {
 
 /// A complete encode-then-decode round trip with no server and no I/O: a response can be
 /// fabricated from an `http::Response`, so this crate's encoder feeds this crate's decoder.
+#[cfg(feature = "json")]
 #[tokio::test]
 async fn a_body_round_trips_through_this_crate() {
     let body = ReqwestStreamBody::new(
@@ -118,6 +126,7 @@ async fn a_body_round_trips_through_this_crate() {
     assert_eq!(decoded, items());
 }
 
+#[cfg(feature = "json")]
 #[tokio::test]
 async fn the_content_type_comes_from_the_format() {
     let array = ReqwestStreamBody::new(
@@ -133,6 +142,7 @@ async fn the_content_type_comes_from_the_format() {
     assert_eq!(nl.content_type(), "application/jsonstream");
 }
 
+#[cfg(feature = "json")]
 #[tokio::test]
 async fn the_content_type_can_be_overridden() {
     let body = ReqwestStreamBody::with_options(
@@ -146,6 +156,7 @@ async fn the_content_type_can_be_overridden() {
 }
 
 /// Buffering must regroup the chunks without changing a single byte.
+#[cfg(feature = "json")]
 #[tokio::test]
 async fn buffering_does_not_change_the_bytes() {
     let plain = collect(ReqwestStreamBody::new(
@@ -166,6 +177,7 @@ async fn buffering_does_not_change_the_bytes() {
 
 /// An error from the caller's source stream must reach the body stream rather than being
 /// swallowed into a silently truncated upload.
+#[cfg(feature = "json")]
 #[tokio::test]
 async fn a_source_error_surfaces_in_the_body() {
     #[derive(Debug)]
@@ -204,6 +216,7 @@ async fn a_source_error_surfaces_in_the_body() {
     );
 }
 
+#[cfg(feature = "json")]
 mod wire {
     //! Tests that go over a real socket, because some of what matters here — how many
     //! `Content-Type` headers actually arrive — is invisible in-process.
@@ -298,10 +311,15 @@ mod wire {
 /// the check that actually matters for the pair: every other test here exercises one side in
 /// isolation, and byte-parity no longer pits two independent implementations against each
 /// other now that both encode through the same core.
+#[cfg(any(
+    feature = "json",
+    feature = "csv",
+    feature = "protobuf",
+    feature = "arrow",
+    feature = "bytes"
+))]
 mod cross_crate {
-    use super::*;
     use axum::extract::DefaultBodyLimit;
-    use axum::routing::post;
     use axum::Router;
 
     /// Serves `app` on an ephemeral port and returns the URL of its `/ingest` route.
@@ -316,10 +334,16 @@ mod cross_crate {
         format!("http://{addr}/ingest")
     }
 
+    #[cfg(feature = "json")]
     mod json {
-        use super::*;
-        use axum::Json;
-        use axum_streams::{JsonArrayStreamFrom, JsonNlStreamFrom};
+        use super::serve;
+        use crate::{items, Item};
+        use axum::routing::post;
+        use axum::{Extension, Json, Router};
+        use axum_streams::{
+            JsonArrayStreamFormat, JsonArrayStreamFrom, JsonNlStreamFrom, StreamBodyFromConfig,
+        };
+        use futures::StreamExt;
         use reqwest_streams::JsonStreamRequest;
 
         async fn ingest_nl(mut items: JsonNlStreamFrom<Item>) -> Json<Vec<Item>> {
@@ -372,6 +396,68 @@ mod cross_crate {
             assert_eq!(echoed, items());
         }
 
+        #[tokio::test]
+        async fn json_array_with_envelope_round_trips() {
+            let url = serve(
+                Router::new()
+                    .route("/ingest", post(ingest_array))
+                    .layer(Extension(StreamBodyFromConfig::new(
+                        JsonArrayStreamFormat::at_path(["result", "items"]),
+                    ))),
+            )
+            .await;
+
+            let echoed: Vec<Item> = reqwest::Client::new()
+                .post(&url)
+                .json_array_stream_body_with_envelope(
+                    serde_json::json!({ "request_id": "abc", "result": { "items": null } }),
+                    ["result", "items"],
+                    futures::stream::iter(items()),
+                )
+                .send()
+                .await
+                .expect("the upload must succeed")
+                .json()
+                .await
+                .expect("the server must answer with what it decoded");
+
+            assert_eq!(echoed, items());
+        }
+
+        /// The extractor reads only the array, so the envelope's own fields are checked on the
+        /// raw body.
+        #[tokio::test]
+        async fn json_array_with_envelope_keeps_the_envelope_fields() {
+            async fn echo_body(body: axum::body::Bytes) -> Json<serde_json::Value> {
+                Json(serde_json::from_slice(&body).expect("the body must be valid JSON"))
+            }
+            let url = serve(Router::new().route("/ingest", post(echo_body))).await;
+
+            let received: serde_json::Value = reqwest::Client::new()
+                .post(&url)
+                .json_array_stream_body_with_envelope(
+                    serde_json::json!({ "request_id": "abc", "result": { "items": null } }),
+                    ["result", "items"],
+                    futures::stream::iter(items()),
+                )
+                .send()
+                .await
+                .expect("the upload must succeed")
+                .json()
+                .await
+                .expect("the server must answer with what it received");
+
+            assert_eq!(
+                received,
+                serde_json::json!({
+                    "request_id": "abc",
+                    "result": {
+                        "items": [{ "id": 1, "name": "one" }, { "id": 2, "name": "two" }]
+                    }
+                })
+            );
+        }
+
         /// Large enough that the body genuinely spans several chunks on the wire rather than
         /// arriving in a single read.
         #[tokio::test]
@@ -399,11 +485,130 @@ mod cross_crate {
         }
     }
 
+    #[cfg(feature = "bytes")]
+    mod bytes {
+        use super::serve;
+        use axum::http::{header, HeaderMap};
+        use axum::routing::post;
+        use axum::{Extension, Json, Router};
+        use axum_streams::{BytesStreamFrom, StreamBodyFromConfig};
+        use futures::{stream, StreamExt};
+        use reqwest_streams::{BytesStreamFormat, BytesStreamRequest};
+
+        const RECORDS: [&[u8]; 3] = [b"one", &[0x00, 0xff, 0xfe], b"three"];
+
+        /// What the server saw of an upload.
+        #[derive(serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+        struct Received {
+            content_type: String,
+            records: Vec<Vec<u8>>,
+        }
+
+        async fn ingest(headers: HeaderMap, mut records: BytesStreamFrom) -> Json<Received> {
+            let content_type = headers[header::CONTENT_TYPE].to_str().unwrap().to_string();
+            let mut received = Vec::new();
+            while let Some(record) = records.next().await {
+                received.push(record.expect("no record may fail").to_vec());
+            }
+            Json(Received {
+                content_type,
+                records: received,
+            })
+        }
+
+        #[tokio::test]
+        async fn bytes_round_trip_with_their_content_type() {
+            let url = serve(
+                Router::new()
+                    .route("/ingest", post(ingest))
+                    .layer(Extension(StreamBodyFromConfig::new(
+                        BytesStreamFormat::new().with_delimiter("\n"),
+                    ))),
+            )
+            .await;
+
+            let received: Received = reqwest::Client::new()
+                .post(&url)
+                .bytes_stream_body(
+                    BytesStreamFormat::new().with_delimiter("\n"),
+                    stream::iter(RECORDS),
+                )
+                .send()
+                .await
+                .expect("the upload must succeed")
+                .json()
+                .await
+                .expect("the server must answer with what it decoded");
+
+            assert_eq!(
+                received,
+                Received {
+                    content_type: "application/octet-stream".into(),
+                    records: RECORDS.map(<[u8]>::to_vec).to_vec(),
+                }
+            );
+        }
+    }
+
+    #[cfg(feature = "text")]
+    mod text {
+        use super::serve;
+        use axum::routing::post;
+        use axum::{Extension, Json, Router};
+        use axum_streams::{StreamBodyFromConfig, TextStreamFrom};
+        use futures::{stream, StreamExt};
+        use reqwest_streams::{TextStreamFormat, TextStreamRequest};
+
+        const LINES: [&str; 3] = ["alpha", "bêta ✓", "gamma"];
+
+        async fn ingest(mut lines: TextStreamFrom) -> Json<Vec<String>> {
+            let mut received = Vec::new();
+            while let Some(line) = lines.next().await {
+                received.push(line.expect("no line may fail"));
+            }
+            Json(received)
+        }
+
+        /// The extractor accepts only `text/plain`, so a successful upload proves the format's
+        /// `Content-Type` was sent.
+        #[tokio::test]
+        async fn text_round_trips_with_its_content_type() {
+            let url = serve(
+                Router::new()
+                    .route("/ingest", post(ingest))
+                    .layer(Extension(StreamBodyFromConfig::new(
+                        TextStreamFormat::new().with_delimiter("\n"),
+                    ))),
+            )
+            .await;
+
+            let received: Vec<String> = reqwest::Client::new()
+                .post(&url)
+                .text_stream_body(
+                    TextStreamFormat::new().with_delimiter("\n"),
+                    stream::iter(LINES.map(String::from)),
+                )
+                .send()
+                .await
+                .expect("the upload must succeed")
+                .error_for_status()
+                .expect("the extractor must accept the Content-Type")
+                .json()
+                .await
+                .expect("the server must answer with what it decoded");
+
+            assert_eq!(received, LINES);
+        }
+    }
+
     #[cfg(feature = "csv")]
     mod csv {
-        use super::*;
-        use axum::Json;
+        use super::serve;
+        use crate::{items, Item};
+        use axum::routing::post;
+        use axum::{Json, Router};
         use axum_streams::CsvStreamFrom;
+        use futures::StreamExt;
         use reqwest_streams::CsvStreamRequest;
 
         async fn ingest(mut rows: CsvStreamFrom<Item>) -> Json<Vec<Item>> {
@@ -463,8 +668,11 @@ mod cross_crate {
 
     #[cfg(feature = "protobuf")]
     mod protobuf {
-        use super::*;
+        use super::serve;
+        use axum::routing::post;
+        use axum::Router;
         use axum_streams::ProtobufStreamFrom;
+        use futures::StreamExt;
         use reqwest_streams::ProtobufStreamRequest;
 
         #[derive(Clone, PartialEq, prost::Message)]
@@ -521,10 +729,13 @@ mod cross_crate {
 
     #[cfg(feature = "arrow")]
     mod arrow_ipc {
-        use super::*;
+        use super::serve;
         use ::arrow::array::{ArrayRef, Int32Array, RecordBatch};
         use ::arrow::datatypes::{DataType, Field, Schema};
+        use axum::routing::post;
+        use axum::Router;
         use axum_streams::ArrowIpcStreamFrom;
+        use futures::StreamExt;
         use reqwest_streams::ArrowIpcStreamRequest;
         use std::sync::Arc;
 

@@ -10,6 +10,7 @@ Library provides HTTP response streaming support for [reqwest](https://github.co
 - CSV stream
 - Protobuf len-prefixed stream format
 - Arrow IPC stream format
+- Bytes and UTF-8 text, optionally split on a delimiter
 
 This type of responses are useful when you are reading huge stream of objects from some source (such as database, file, etc)
 and want to avoid huge memory allocation.
@@ -19,14 +20,13 @@ and want to avoid huge memory allocation.
 Cargo.toml:
 ```toml
 [dependencies]
-reqwest-streams = { version = "0.19", features=["json", "csv", "protobuf", "arrow"] }
+reqwest-streams = { version = "0.21", features=["json", "csv", "protobuf", "arrow", "text"] }
 ```
 
 Example code:
 ```rust
 
 use reqwest_streams::*;
-use futures::stream::BoxStream;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -67,9 +67,10 @@ client
     .await?;
 ```
 
-There is one method per format — `json_array_stream_body`, `json_nl_stream_body`,
-`csv_stream_body`, `protobuf_stream_body`, `arrow_ipc_stream_body` — each with a `try_` variant
-taking a fallible source stream. The `Content-Type` is set from the format.
+Each format has a method of its own, `json_array_stream_body`, `json_nl_stream_body`,
+`csv_stream_body`, `protobuf_stream_body`, `arrow_ipc_stream_body`, `bytes_stream_body` and
+`text_stream_body`, and a `try_` variant of it that takes a fallible source stream. The
+`Content-Type` is set from the format.
 
 For options, or for a body you want to hand to `multipart` or a hand-built request, build a
 `ReqwestStreamBody` and pass it to `.stream_body(...)`:
@@ -114,6 +115,77 @@ Errors from your source stream abort the request. When that happens hyper usuall
 cause away, so `send()` returns a generic transport error — `ReqwestStreamBodyOptions::on_error`
 is often the only way to see what actually failed.
 
+## Bytes and text
+
+The `bytes` and `text` features read and write a body as raw bytes or UTF-8 text, split on an
+optional delimiter, and a frame longer than `max_obj_len` is cut there, with or without a
+delimiter, rather than failing the stream.
+
+```rust
+use reqwest_streams::{TextStreamFormat, TextStreamRequest, TextStreamResponse};
+
+let format = TextStreamFormat::new().with_delimiter("\n");
+
+// Download: one String per line
+let lines = reqwest::get("http://localhost:8080/lines")
+    .await?
+    .text_stream(format.clone(), 64 * 1024);
+
+// Upload: the delimiter is written after every item
+client
+    .post("http://localhost:8080/ingest")
+    .text_stream_body(format, lines_to_send)
+    .send()
+    .await?;
+```
+
+Full example available [here](examples/text-stream.rs).
+
+## Nested JSON arrays
+
+An array inside a JSON object is read with `json_array_stream_at`, which takes the path of object
+keys to the array and skips the fields around it:
+
+```rust
+use reqwest_streams::JsonStreamResponse;
+
+// {"result": {"items": [...], "total": 10}}
+let items = reqwest::get("http://localhost:8080/search")
+    .await?
+    .json_array_stream_at::<MyItem>(["result", "items"].into(), 64 * 1024);
+```
+
+The fields around the array are read with `json_array_stream_with_envelope`. It returns the items
+as a stream and the rest of the object as a future of a typed envelope. The envelope is complete
+only once the body has been read to its end: read the items first, then await the future:
+
+```rust
+use reqwest_streams::JsonStreamResponse;
+
+// The envelope is the shape on the wire without the array.
+#[derive(Deserialize)]
+struct MyEnvelope {
+    request_id: String,
+    elapsed_ms: u32,
+}
+
+let (mut items, envelope) = reqwest::get("http://localhost:8080/search")
+    .await?
+    .json_array_stream_with_envelope::<MyEnvelope, MyItem>("items".into(), 64 * 1024);
+
+while let Some(item) = items.try_next().await? {
+    // handle the item
+}
+let envelope = envelope.await?;
+```
+
+Uploads use `json_array_stream_body_with_envelope`, which writes the array into a serialised
+envelope as the items arrive. The example builds its path with `path_segments!` from the
+[`struct-path`](https://crates.io/crates/struct-path) crate, which checks the path against the
+struct at compile time.
+
+Full example available [here](examples/json-nested-stream.rs).
+
 ## Observing errors
 
 An error that happens mid-stream is yielded as an item, so a consumer that stops at the first
@@ -134,7 +206,7 @@ decoding errors produced by the format itself:
 Alternatively, enable the `tracing` feature to have the library log them for you:
 
 ```toml
-reqwest-streams = { version = "0.19", features = ["json", "tracing"] }
+reqwest-streams = { version = "0.21", features = ["json", "tracing"] }
 ```
 
 Errors are then logged at the `ERROR` level on the `http_streams_core` target, so they can be
@@ -152,7 +224,7 @@ site can tell you how much of it actually arrived. Enable the `tracing` feature 
 library report that for you:
 
 ```toml
-reqwest-streams = { version = "0.19", features = ["json", "tracing"] }
+reqwest-streams = { version = "0.21", features = ["json", "tracing"] }
 ```
 
 At `INFO` every stream reports its totals once, when it ends:
