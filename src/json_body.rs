@@ -50,8 +50,8 @@ pub trait JsonStreamRequest {
     ///
     /// The array is written into the envelope as the items arrive, as
     /// [`JsonArrayStreamFormat::with_envelope`] describes. A value on the way to `path` that is
-    /// not an object fails the request when its body is first read, which is after the headers
-    /// have been sent.
+    /// not an object fails the request: `send` returns an error whose source is a
+    /// [`StreamErrorKind::CodecError`](crate::http_streams_core::StreamErrorKind::CodecError).
     ///
     /// ```rust,no_run
     /// use futures::stream;
