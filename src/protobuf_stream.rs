@@ -1,13 +1,11 @@
 use crate::observability;
 use crate::{ReqwestStreamOptions, StreamBodyResult};
-use async_trait::*;
 use http_streams_core::ProtobufStreamFormat;
 
 /// Extension trait for [`reqwest::Response`] that provides streaming support for the [Protobuf
 /// format].
 ///
 /// [Protobuf format]: https://protobuf.dev/programming-guides/encoding/
-#[async_trait]
 pub trait ProtobufStreamResponse {
     /// Streams the response as batches of Protobuf messages.
     ///
@@ -17,7 +15,7 @@ pub trait ProtobufStreamResponse {
     /// # Example
     ///
     /// ```rust,no_run
-    /// use futures::{prelude::*, stream::BoxStream as _};
+    /// use futures::prelude::*;
     /// use reqwest_streams::ProtobufStreamResponse as _;
     ///
     /// #[derive(Clone, prost::Message)]
@@ -38,7 +36,10 @@ pub trait ProtobufStreamResponse {
     ///     Ok(())
     /// }
     /// ```
-    fn protobuf_stream<'a, 'b, T>(self, max_obj_len: usize) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    fn protobuf_stream<'b, T>(
+        self,
+        max_obj_len: usize,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: prost::Message + Default + Send + 'b;
 
@@ -46,7 +47,7 @@ pub trait ProtobufStreamResponse {
     ///
     /// This is the variant that gives you the observability hooks: see
     /// [`ReqwestStreamOptions::on_error`] and [`ReqwestStreamOptions::on_progress`].
-    fn protobuf_stream_with_options<'a, 'b, T>(
+    fn protobuf_stream_with_options<'b, T>(
         self,
         options: ReqwestStreamOptions,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
@@ -54,34 +55,36 @@ pub trait ProtobufStreamResponse {
         T: prost::Message + Default + Send + 'b;
 }
 
-#[async_trait]
 impl ProtobufStreamResponse for reqwest::Response {
-    fn protobuf_stream<'a, 'b, T>(self, max_obj_len: usize) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    fn protobuf_stream<'b, T>(
+        self,
+        max_obj_len: usize,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: prost::Message + Default + Send + 'b,
     {
         self.protobuf_stream_with_options(ReqwestStreamOptions::new().max_obj_len(max_obj_len))
     }
 
-    fn protobuf_stream_with_options<'a, 'b, T>(
+    fn protobuf_stream_with_options<'b, T>(
         self,
         options: ReqwestStreamOptions,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: prost::Message + Default + Send + 'b,
     {
-        observability::decode_response(self, ProtobufStreamFormat::new(), "protobuf", options)
+        observability::decode_response(self, ProtobufStreamFormat::new(), options)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::TryStreamExt;
     use crate::test_client::*;
     use axum::{routing::*, Router};
     use axum_streams::*;
     use futures::stream;
+    use futures::TryStreamExt;
 
     #[derive(Clone, prost::Message, PartialEq, Eq)]
     struct MyTestStructure {

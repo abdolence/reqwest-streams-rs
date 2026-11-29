@@ -20,12 +20,8 @@ fn source_test_stream() -> impl Stream<Item = MyTestStructure> {
     }))
 }
 
-fn items_path() -> JsonPath {
-    JsonPath::new(["result", "items"]).expect("the path has keys")
-}
+const ITEMS_PATH: [&str; 2] = ["result", "items"];
 
-/// `{"request_id":"abc","result":{"page":1,"items":[...]},"elapsed_ms":5}`: the items sit in an
-/// object with fields of their own.
 async fn envelope() -> impl axum::response::IntoResponse {
     StreamBodyAs::json_array_with_envelope(
         source_test_stream(),
@@ -34,7 +30,7 @@ async fn envelope() -> impl axum::response::IntoResponse {
             "result": { "page": 1, "items": null },
             "elapsed_ms": 5
         }),
-        items_path(),
+        ITEMS_PATH,
     )
 }
 
@@ -57,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/envelope", get(envelope))
         .route("/ingest", post(ingest))
         .layer(Extension(StreamBodyFromConfig::new(
-            JsonArrayStreamFormat::at_path(items_path()),
+            JsonArrayStreamFormat::at_path(ITEMS_PATH),
         )));
 
     tokio::spawn(async move {
@@ -67,7 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Requesting the array at result.items");
     let items: Vec<MyTestStructure> = reqwest::get(format!("http://{addr}/envelope"))
         .await?
-        .json_array_stream_at(items_path(), 1024)
+        .json_array_stream_at(ITEMS_PATH.into(), 1024)
         .try_collect()
         .await?;
     println!("{items:#?}");
@@ -77,7 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .post(format!("http://{addr}/ingest"))
         .json_array_stream_body_with_envelope(
             json!({ "request_id": "abc" }),
-            items_path(),
+            ITEMS_PATH,
             source_test_stream(),
         )
         .send()

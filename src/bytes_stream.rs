@@ -10,11 +10,7 @@ use http_streams_core::BytesStreamFormat;
 pub trait BytesStreamResponse {
     /// Streams the response as frames of raw bytes, split as `format` says.
     ///
-    /// `max_obj_len` is the maximum length of a frame in bytes, not counting its delimiter. A
-    /// frame that reaches it without a delimiter is yielded as it is, and the rest of the body
-    /// continues in the next one; that is not an error. With no delimiter every frame is
-    /// therefore exactly `max_obj_len` bytes except the last, and [`usize::MAX`] yields the
-    /// whole body as one item, held in memory until the body ends.
+    /// `max_obj_len` limits the length of a frame as described on [`BytesStreamFormat`].
     ///
     /// # Example
     ///
@@ -41,7 +37,7 @@ pub trait BytesStreamResponse {
         self,
         format: BytesStreamFormat,
         max_obj_len: usize,
-    ) -> impl futures::Stream<Item = StreamBodyResult<Bytes>> + Send;
+    ) -> impl futures::Stream<Item = StreamBodyResult<Bytes>> + Send + 'static;
 
     /// Streams the response as frames of raw bytes, with [`ReqwestStreamOptions`].
     ///
@@ -73,7 +69,7 @@ pub trait BytesStreamResponse {
         self,
         format: BytesStreamFormat,
         options: ReqwestStreamOptions,
-    ) -> impl futures::Stream<Item = StreamBodyResult<Bytes>> + Send;
+    ) -> impl futures::Stream<Item = StreamBodyResult<Bytes>> + Send + 'static;
 }
 
 impl BytesStreamResponse for reqwest::Response {
@@ -81,7 +77,7 @@ impl BytesStreamResponse for reqwest::Response {
         self,
         format: BytesStreamFormat,
         max_obj_len: usize,
-    ) -> impl futures::Stream<Item = StreamBodyResult<Bytes>> + Send {
+    ) -> impl futures::Stream<Item = StreamBodyResult<Bytes>> + Send + 'static {
         self.bytes_frames_stream_with_options(
             format,
             ReqwestStreamOptions::new().max_obj_len(max_obj_len),
@@ -92,7 +88,84 @@ impl BytesStreamResponse for reqwest::Response {
         self,
         format: BytesStreamFormat,
         options: ReqwestStreamOptions,
-    ) -> impl futures::Stream<Item = StreamBodyResult<Bytes>> + Send {
-        observability::decode_response(self, format, "bytes", options)
+    ) -> impl futures::Stream<Item = StreamBodyResult<Bytes>> + Send + 'static {
+        observability::decode_response(self, format, options)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_client::TestClient;
+    use axum::{routing::get, Router};
+    use axum_streams::StreamBodyAs;
+    use futures::{stream, TryStreamExt};
+
+    const RECORDS: [&[u8]; 3] = [b"one", &[0x00, 0xff, 0xfe], b"three"];
+
+    fn newline_format() -> BytesStreamFormat {
+        BytesStreamFormat::new().with_delimiter("\n")
+    }
+
+    async fn serve_records() -> TestClient {
+        let app = Router::new().route(
+            "/",
+            get(|| async { StreamBodyAs::bytes(newline_format(), stream::iter(RECORDS)) }),
+        );
+        TestClient::new(app).await
+    }
+
+    #[tokio::test]
+    async fn delimited_bytes_are_decoded_into_frames() {
+        let client = serve_records().await;
+
+        let frames: Vec<Bytes> = client
+            .get("/")
+            .send()
+            .await
+            .unwrap()
+            .bytes_frames_stream(newline_format(), 1024)
+            .try_collect()
+            .await
+            .unwrap();
+
+        assert_eq!(frames, RECORDS.map(Bytes::from_static));
+    }
+
+    /// A generic caller knows nothing about `R` beyond the trait, so the stream's lifetime can
+    /// only come from the trait's signature.
+    async fn collect_spawned<R: BytesStreamResponse>(
+        response: R,
+        response_with_options: R,
+    ) -> (Vec<Bytes>, Vec<Bytes>) {
+        let frames = tokio::spawn(
+            response
+                .bytes_frames_stream(newline_format(), 1024)
+                .try_collect::<Vec<_>>(),
+        );
+        let frames_with_options = tokio::spawn(
+            response_with_options
+                .bytes_frames_stream_with_options(
+                    newline_format(),
+                    ReqwestStreamOptions::new().max_obj_len(1024),
+                )
+                .try_collect::<Vec<_>>(),
+        );
+        (
+            frames.await.unwrap().unwrap(),
+            frames_with_options.await.unwrap().unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn frame_streams_can_be_spawned_from_generic_code() {
+        let client = serve_records().await;
+        let response = client.get("/").send().await.unwrap();
+        let response_with_options = client.get("/").send().await.unwrap();
+
+        let (frames, frames_with_options) = collect_spawned(response, response_with_options).await;
+
+        assert_eq!(frames, RECORDS.map(Bytes::from_static));
+        assert_eq!(frames_with_options, frames);
     }
 }

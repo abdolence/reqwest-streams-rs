@@ -22,7 +22,6 @@ pub(crate) const INITIAL_CAPACITY: usize = http_streams_core::DEFAULT_BUF_CAPACI
 
 const DEFAULT_PROGRESS_INTERVAL: Duration = http_streams_core::DEFAULT_PROGRESS_INTERVAL;
 
-
 /// Options shared by every streaming format.
 ///
 /// Build these with [`ReqwestStreamOptions::new`] and the setters below rather than with a
@@ -176,7 +175,6 @@ pub(crate) fn response_progress(
 pub(crate) fn decode_response<'b, T, FMT>(
     response: reqwest::Response,
     format: FMT,
-    format_name: &'static str,
     options: ReqwestStreamOptions,
 ) -> impl futures::Stream<Item = crate::StreamBodyResult<T>> + Send + 'b
 where
@@ -189,7 +187,7 @@ where
     // their own public signatures.
 {
     // Taken before `bytes_stream()` consumes the response.
-    let progress = response_progress(format_name, &response, &options);
+    let progress = response_progress(format.format_name(), &response, &options);
 
     let decode_options = http_streams_core::DecodeOptions::new()
         .max_obj_len(options.max_obj_len)

@@ -1,12 +1,10 @@
 use crate::observability::{self, INITIAL_CAPACITY};
 use crate::{ReqwestStreamOptions, StreamBodyResult};
-use async_trait::*;
 use http_streams_core::{JsonArrayStreamFormat, JsonNewLineStreamFormat, JsonPath};
 use serde::Deserialize;
 
 /// Extension trait for [`reqwest::Response`] that provides streaming support for the JSON array
 /// and JSON Lines (NL/NewLines) formats.
-#[async_trait]
 pub trait JsonStreamResponse {
     /// Streams the response as a JSON array.
     ///
@@ -17,7 +15,6 @@ pub trait JsonStreamResponse {
     /// # Example
     ///
     /// ```rust,no_run
-    /// use futures::stream::BoxStream as _;
     /// use reqwest_streams::JsonStreamResponse as _;
     /// use serde::{Deserialize, Serialize};
     ///
@@ -37,7 +34,10 @@ pub trait JsonStreamResponse {
     ///     Ok(())
     /// }
     /// ```
-    fn json_array_stream<'a, 'b, T>(self, max_obj_len: usize) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    fn json_array_stream<'b, T>(
+        self,
+        max_obj_len: usize,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b;
 
@@ -52,7 +52,6 @@ pub trait JsonStreamResponse {
     /// # Example
     ///
     /// ```rust,no_run
-    /// use futures::stream::BoxStream as _;
     /// use reqwest_streams::JsonStreamResponse as _;
     /// use serde::{Deserialize, Serialize};
     ///
@@ -73,11 +72,11 @@ pub trait JsonStreamResponse {
     ///     Ok(())
     /// }
     /// ```
-    fn json_array_stream_with_capacity<'a, 'b, T>(
+    fn json_array_stream_with_capacity<'b, T>(
         self,
         max_obj_len: usize,
         buf_capacity: usize,
-    ) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b;
 
@@ -90,7 +89,6 @@ pub trait JsonStreamResponse {
     /// # Example
     ///
     /// ```rust,no_run
-    /// use futures::stream::BoxStream as _;
     /// use reqwest_streams::JsonStreamResponse as _;
     /// use serde::{Deserialize, Serialize};
     ///
@@ -110,7 +108,10 @@ pub trait JsonStreamResponse {
     ///     Ok(())
     /// }
     /// ```
-    fn json_nl_stream<'a, 'b, T>(self, max_obj_len: usize) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    fn json_nl_stream<'b, T>(
+        self,
+        max_obj_len: usize,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b;
 
@@ -123,7 +124,6 @@ pub trait JsonStreamResponse {
     /// # Example
     ///
     /// ```rust,no_run
-    /// use futures::stream::BoxStream as _;
     /// use reqwest_streams::JsonStreamResponse as _;
     /// use serde::{Deserialize, Serialize};
     ///
@@ -144,7 +144,7 @@ pub trait JsonStreamResponse {
     ///     Ok(())
     /// }
     /// ```
-    fn json_nl_stream_with_capacity<'a, 'b, T>(
+    fn json_nl_stream_with_capacity<'b, T>(
         self,
         max_obj_len: usize,
         buf_capacity: usize,
@@ -181,7 +181,7 @@ pub trait JsonStreamResponse {
     ///     Ok(())
     /// }
     /// ```
-    fn json_array_stream_with_options<'a, 'b, T>(
+    fn json_array_stream_with_options<'b, T>(
         self,
         options: ReqwestStreamOptions,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
@@ -192,7 +192,7 @@ pub trait JsonStreamResponse {
     ///
     /// This is the variant that gives you the observability hooks: see
     /// [`ReqwestStreamOptions::on_error`] and [`ReqwestStreamOptions::on_progress`].
-    fn json_nl_stream_with_options<'a, 'b, T>(
+    fn json_nl_stream_with_options<'b, T>(
         self,
         options: ReqwestStreamOptions,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
@@ -203,15 +203,17 @@ pub trait JsonStreamResponse {
     ///
     /// A response such as `{"result":{"items":[...],"total":10}}` is read with the path
     /// `["result", "items"]`, and its array entries are [`Deserialize`]d as type `T` with a
-    /// maximum size of `max_obj_len` bytes each. A single key converts from a string, so
-    /// `"items"` names an array at the top level of the object. An entry that does not
-    /// deserialise as `T` is yielded as an error and the stream carries on with the next one.
+    /// maximum size of `max_obj_len` bytes each. An entry that does not deserialise as `T` is
+    /// yielded as an error and the stream carries on with the next one.
+    ///
+    /// The path is taken by value, so the stream never borrows it. An array of keys converts
+    /// with `.into()`, and so does a single key such as `"items"`, which names an array at the
+    /// top level of the object.
     ///
     /// # Example
     ///
     /// ```rust,no_run
-    /// use futures::stream::BoxStream as _;
-    /// use reqwest_streams::{JsonPath, JsonStreamResponse as _};
+    /// use reqwest_streams::JsonStreamResponse as _;
     /// use serde::Deserialize;
     ///
     /// #[derive(Debug, Clone, Deserialize)]
@@ -225,17 +227,14 @@ pub trait JsonStreamResponse {
     ///
     ///     let _stream = reqwest::get("http://localhost:8080/json-envelope")
     ///         .await?
-    ///         .json_array_stream_at::<MyTestStructure>(
-    ///             JsonPath::new(["result", "items"])?,
-    ///             MAX_OBJ_LEN,
-    ///         );
+    ///         .json_array_stream_at::<MyTestStructure>(["result", "items"].into(), MAX_OBJ_LEN);
     ///
     ///     Ok(())
     /// }
     /// ```
     fn json_array_stream_at<'b, T>(
         self,
-        path: impl Into<JsonPath>,
+        path: JsonPath,
         max_obj_len: usize,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
@@ -248,29 +247,31 @@ pub trait JsonStreamResponse {
     /// observability hooks.
     fn json_array_stream_at_with_options<'b, T>(
         self,
-        path: impl Into<JsonPath>,
+        path: JsonPath,
         options: ReqwestStreamOptions,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b;
 }
 
-#[async_trait]
 impl JsonStreamResponse for reqwest::Response {
-    fn json_nl_stream<'a, 'b, T>(self, max_obj_len: usize) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    fn json_nl_stream<'b, T>(
+        self,
+        max_obj_len: usize,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b,
     {
         self.json_nl_stream_with_capacity(max_obj_len, INITIAL_CAPACITY)
     }
 
-    fn json_nl_stream_with_capacity<'a, 'b, T>(
+    fn json_nl_stream_with_capacity<'b, T>(
         self,
         max_obj_len: usize,
         buf_capacity: usize,
-    ) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
-        T: for<'de> Deserialize<'de> + Send + 'b
+        T: for<'de> Deserialize<'de> + Send + 'b,
     {
         self.json_nl_stream_with_options(
             ReqwestStreamOptions::new()
@@ -279,33 +280,31 @@ impl JsonStreamResponse for reqwest::Response {
         )
     }
 
-    fn json_nl_stream_with_options<'a, 'b, T>(
+    fn json_nl_stream_with_options<'b, T>(
         self,
         options: ReqwestStreamOptions,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b,
     {
-        observability::decode_response(
-            self,
-            JsonNewLineStreamFormat::new(),
-            "json_nl",
-            options,
-        )
+        observability::decode_response(self, JsonNewLineStreamFormat::new(), options)
     }
 
-    fn json_array_stream<'a, 'b, T>(self, max_obj_len: usize) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    fn json_array_stream<'b, T>(
+        self,
+        max_obj_len: usize,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b,
     {
         self.json_array_stream_with_capacity(max_obj_len, INITIAL_CAPACITY)
     }
 
-    fn json_array_stream_with_capacity<'a, 'b, T>(
+    fn json_array_stream_with_capacity<'b, T>(
         self,
         max_obj_len: usize,
         buf_capacity: usize,
-    ) -> impl futures::Stream<Item = StreamBodyResult<T>>  + Send + 'b
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b,
     {
@@ -316,24 +315,19 @@ impl JsonStreamResponse for reqwest::Response {
         )
     }
 
-    fn json_array_stream_with_options<'a, 'b, T>(
+    fn json_array_stream_with_options<'b, T>(
         self,
         options: ReqwestStreamOptions,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b,
     {
-        observability::decode_response(
-            self,
-            JsonArrayStreamFormat::new(),
-            "json_array",
-            options,
-        )
+        observability::decode_response(self, JsonArrayStreamFormat::new(), options)
     }
 
     fn json_array_stream_at<'b, T>(
         self,
-        path: impl Into<JsonPath>,
+        path: JsonPath,
         max_obj_len: usize,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
@@ -347,30 +341,25 @@ impl JsonStreamResponse for reqwest::Response {
 
     fn json_array_stream_at_with_options<'b, T>(
         self,
-        path: impl Into<JsonPath>,
+        path: JsonPath,
         options: ReqwestStreamOptions,
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b,
     {
-        observability::decode_response(
-            self,
-            JsonArrayStreamFormat::at_path(path),
-            "json_array",
-            options,
-        )
+        observability::decode_response(self, JsonArrayStreamFormat::at_path(path), options)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::TryStreamExt;
     use crate::test_client::*;
+    use crate::ReqwestStreamOptions;
     use axum::{routing::*, Router};
     use axum_streams::*;
-    use crate::{JsonPath, ReqwestStreamOptions};
     use futures::stream;
+    use futures::TryStreamExt;
     use serde::Serialize;
     use serde_json::json;
 
@@ -531,7 +520,8 @@ mod tests {
 
     #[tokio::test]
     async fn deserialize_json_array_stream_primitives_string() {
-        let test_stream_vec: Vec<String> = vec!["hello".into(), "world".into(), r#"has\"quote"#.into()];
+        let test_stream_vec: Vec<String> =
+            vec!["hello".into(), "world".into(), r#"has\"quote"#.into()];
 
         let test_stream = Box::pin(stream::iter(test_stream_vec.clone()));
 
@@ -592,7 +582,7 @@ mod tests {
                 StreamBodyAs::json_array_with_envelope(
                     stream::iter(generate_test_structures()),
                     envelope,
-                    axum_streams::JsonPath::new(["result", "items"]).unwrap(),
+                    ["result", "items"],
                 )
             }),
         );
@@ -604,10 +594,7 @@ mod tests {
             .send()
             .await
             .unwrap()
-            .json_array_stream_at::<MyTestStructure>(
-                JsonPath::new(["result", "items"]).unwrap(),
-                1024,
-            )
+            .json_array_stream_at::<MyTestStructure>(["result", "items"].into(), 1024)
             .try_collect()
             .await
             .unwrap();
@@ -615,34 +602,53 @@ mod tests {
         assert_eq!(items, test_stream_vec);
     }
 
+    /// A generic caller knows nothing about `R` beyond the trait, so what the stream borrows can
+    /// only come from the trait's signature.
+    fn at_path<R: JsonStreamResponse>(
+        response: R,
+        key: &str,
+    ) -> impl futures::Stream<Item = StreamBodyResult<i32>> + Send + 'static {
+        response.json_array_stream_at::<i32>(key.into(), 1024)
+    }
+
+    fn at_path_with_options<R: JsonStreamResponse>(
+        response: R,
+        key: &str,
+    ) -> impl futures::Stream<Item = StreamBodyResult<i32>> + Send + 'static {
+        response.json_array_stream_at_with_options::<i32>(
+            key.into(),
+            ReqwestStreamOptions::new().max_obj_len(1024),
+        )
+    }
+
     #[tokio::test]
-    async fn deserialize_json_array_stream_at_top_level_key_with_options() {
+    async fn json_array_stream_at_outlives_a_temporary_path() {
         let app = Router::new().route(
             "/",
             get(|| async {
                 StreamBodyAs::json_array_with_envelope(
                     stream::iter(1..=10),
-                    json!({ "count": 10, "values": null, "next": null }),
+                    json!({ "count": 10, "values": null }),
                     "values",
                 )
             }),
         );
-
         let client = TestClient::new(app).await;
 
-        let items: Vec<i32> = client
-            .get("/")
-            .send()
-            .await
-            .unwrap()
-            .json_array_stream_at_with_options::<i32>(
-                "values",
-                ReqwestStreamOptions::new().max_obj_len(1024),
-            )
-            .try_collect()
-            .await
-            .unwrap();
+        let items = {
+            let key = String::from("values");
+            at_path(client.get("/").send().await.unwrap(), key.as_str())
+        };
+        let items_with_options = {
+            let key = String::from("values");
+            at_path_with_options(client.get("/").send().await.unwrap(), key.as_str())
+        };
 
-        assert_eq!(items, (1..=10).collect::<Vec<_>>());
+        let spawned = tokio::spawn(items.try_collect::<Vec<_>>());
+        let spawned_with_options = tokio::spawn(items_with_options.try_collect::<Vec<_>>());
+
+        let expected: Vec<i32> = (1..=10).collect();
+        assert_eq!(spawned.await.unwrap().unwrap(), expected);
+        assert_eq!(spawned_with_options.await.unwrap().unwrap(), expected);
     }
 }

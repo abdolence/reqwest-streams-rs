@@ -28,7 +28,6 @@
 //! # Example
 //!
 //! ```rust,no_run
-//! use futures::stream::BoxStream as _;
 //! use reqwest_streams::JsonStreamResponse as _;
 //! use serde::Deserialize;
 //!
@@ -200,15 +199,8 @@ pub type StreamBodyResult<T> = std::result::Result<T, StreamBodyError>;
 /// incompatible copy of them.
 pub use http_streams_core;
 
-// Only the tests of the formats that decode a body in their module use it, so without one
-// there is no caller.
-#[cfg(all(
-    test,
-    any(
-        feature = "json",
-        feature = "csv",
-        feature = "protobuf",
-        feature = "arrow"
-    )
-))]
-mod test_client;
+cfg_formats! {
+    // Only the format modules' tests use it, so with no format enabled there is no caller.
+    #[cfg(test)]
+    mod test_client;
+}

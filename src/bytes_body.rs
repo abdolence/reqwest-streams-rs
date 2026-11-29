@@ -12,8 +12,6 @@ pub trait BytesStreamRequest {
     /// Streams `stream` as raw bytes, written as `format` says, setting
     /// `Content-Type: application/octet-stream`.
     ///
-    /// An item is anything that is a byte slice: `Bytes`, `Vec<u8>`, `String`.
-    ///
     /// ```rust,no_run
     /// use futures::stream;
     /// use reqwest_streams::{BytesStreamFormat, BytesStreamRequest as _};

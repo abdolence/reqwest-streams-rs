@@ -48,16 +48,14 @@ pub trait JsonStreamRequest {
     /// Streams `stream` as a JSON array at `path` inside `envelope`, setting
     /// `Content-Type: application/json`.
     ///
-    /// The envelope is serialised once and the array is written into it as the items arrive.
-    /// When the envelope already has a value at `path`, such as a `null` placeholder, the array
-    /// takes its place and the other fields keep their positions. Otherwise the array is added
-    /// to the deepest object on the path that the envelope has, inside new objects for the keys
-    /// that are missing. A value on the way to `path` that is not an object fails the body
-    /// before any byte is sent.
+    /// The array is written into the envelope as the items arrive, as
+    /// [`JsonArrayStreamFormat::with_envelope`] describes. A value on the way to `path` that is
+    /// not an object fails the request when its body is first read, which is after the headers
+    /// have been sent.
     ///
     /// ```rust,no_run
     /// use futures::stream;
-    /// use reqwest_streams::{JsonPath, JsonStreamRequest as _};
+    /// use reqwest_streams::JsonStreamRequest as _;
     /// use serde::Serialize;
     ///
     /// #[derive(Serialize)]
@@ -72,7 +70,7 @@ pub trait JsonStreamRequest {
     ///     .post("http://localhost:8080/ingest")
     ///     .json_array_stream_body_with_envelope(
     ///         serde_json::json!({ "batch_id": "abc" }),
-    ///         JsonPath::new(["payload", "items"])?,
+    ///         ["payload", "items"],
     ///         items,
     ///     )
     ///     .send()
@@ -80,29 +78,27 @@ pub trait JsonStreamRequest {
     /// # Ok(())
     /// # }
     /// ```
-    fn json_array_stream_body_with_envelope<S, T, EN>(
+    fn json_array_stream_body_with_envelope<S, T>(
         self,
-        envelope: EN,
+        envelope: impl Serialize,
         path: impl Into<JsonPath>,
         stream: S,
     ) -> reqwest::RequestBuilder
     where
         T: Serialize + Send + 'static,
-        S: Stream<Item = T> + Send + 'static,
-        EN: Serialize;
+        S: Stream<Item = T> + Send + 'static;
 
     /// Streams a fallible `stream` as a JSON array at `path` inside `envelope`.
-    fn try_json_array_stream_body_with_envelope<S, T, E, EN>(
+    fn try_json_array_stream_body_with_envelope<S, T, E>(
         self,
-        envelope: EN,
+        envelope: impl Serialize,
         path: impl Into<JsonPath>,
         stream: S,
     ) -> reqwest::RequestBuilder
     where
         T: Serialize + Send + 'static,
         S: Stream<Item = Result<T, E>> + Send + 'static,
-        E: Into<Box<dyn std::error::Error + Send + Sync>> + Send + 'static,
-        EN: Serialize;
+        E: Into<Box<dyn std::error::Error + Send + Sync>> + Send + 'static;
 
     /// Streams `stream` as JSON Lines, setting `Content-Type: application/jsonstream`.
     fn json_nl_stream_body<S, T>(self, stream: S) -> reqwest::RequestBuilder
@@ -139,16 +135,15 @@ impl JsonStreamRequest for reqwest::RequestBuilder {
         ))
     }
 
-    fn json_array_stream_body_with_envelope<S, T, EN>(
+    fn json_array_stream_body_with_envelope<S, T>(
         self,
-        envelope: EN,
+        envelope: impl Serialize,
         path: impl Into<JsonPath>,
         stream: S,
     ) -> reqwest::RequestBuilder
     where
         T: Serialize + Send + 'static,
         S: Stream<Item = T> + Send + 'static,
-        EN: Serialize,
     {
         self.stream_body(ReqwestStreamBody::new(
             JsonArrayStreamFormat::with_envelope(envelope, path),
@@ -156,9 +151,9 @@ impl JsonStreamRequest for reqwest::RequestBuilder {
         ))
     }
 
-    fn try_json_array_stream_body_with_envelope<S, T, E, EN>(
+    fn try_json_array_stream_body_with_envelope<S, T, E>(
         self,
-        envelope: EN,
+        envelope: impl Serialize,
         path: impl Into<JsonPath>,
         stream: S,
     ) -> reqwest::RequestBuilder
@@ -166,7 +161,6 @@ impl JsonStreamRequest for reqwest::RequestBuilder {
         T: Serialize + Send + 'static,
         S: Stream<Item = Result<T, E>> + Send + 'static,
         E: Into<Box<dyn std::error::Error + Send + Sync>> + Send + 'static,
-        EN: Serialize,
     {
         self.stream_body(ReqwestStreamBody::try_new(
             JsonArrayStreamFormat::with_envelope(envelope, path),
