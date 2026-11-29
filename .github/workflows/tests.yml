@@ -29,3 +29,14 @@ jobs:
             cargo clippy --no-default-features --features "$features" --all-targets -- -Dwarnings
             cargo test --no-default-features --features "$features" --lib --tests
           done
+  msrv:
+    runs-on: ubuntu-latest
+    env:
+      CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions-rs/toolchain@v1
+        with:
+          profile: minimal
+          toolchain: "1.88"
+      - run: cargo check --all-features --all-targets
