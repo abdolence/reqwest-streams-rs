@@ -54,7 +54,7 @@ prost = { version = "0.14", features = ["derive"] }
 serde = { version = "1", features = ["serde_derive"] }
 serde_json = { version = "1.0" }
 axum = "0.8"
-axum-streams = { git = "https://github.com/abdolence/axum-streams-rs", rev = "57be90a", features = ["json", "csv", "protobuf", "arrow", "text"] }
+axum-streams = { version = "0.31", features = ["json", "csv", "protobuf", "arrow", "text"] }
 tracing = { version = "0.1" }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 struct-path = "0.2.11"
