@@ -155,6 +155,43 @@ let items = reqwest::get("http://localhost:8080/search")
     .json_array_stream_at::<MyItem>(["result", "items"].into(), 64 * 1024);
 ```
 
+The fields around the array are read with `json_array_stream_with_envelope`. It returns the items
+as a stream and the rest of the object as a future of a typed envelope. The envelope is complete
+only once the body has been read to its end: read the items first, then await the future.
+`path_segments!` from the [`struct-path`](https://crates.io/crates/struct-path) crate checks the
+path against the response's struct at compile time:
+
+```rust
+use reqwest_streams::JsonStreamResponse;
+use struct_path::path_segments;
+
+// The shape on the wire is `MyResponse`; `MyEnvelope` is the same without the array.
+#[derive(Deserialize)]
+struct MyResponse {
+    request_id: String,
+    items: Vec<MyItem>,
+    elapsed_ms: u32,
+}
+
+#[derive(Deserialize)]
+struct MyEnvelope {
+    request_id: String,
+    elapsed_ms: u32,
+}
+
+let (mut items, envelope) = reqwest::get("http://localhost:8080/search")
+    .await?
+    .json_array_stream_with_envelope::<MyEnvelope, MyItem>(
+        path_segments!(MyResponse::items).into(),
+        64 * 1024,
+    );
+
+while let Some(item) = items.try_next().await? {
+    // handle the item
+}
+let envelope = envelope.await?;
+```
+
 Uploads use `json_array_stream_body_with_envelope`, which writes the array into a serialised
 envelope as the items arrive.
 

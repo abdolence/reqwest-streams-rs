@@ -1,17 +1,65 @@
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use axum_streams::{
-    JsonArrayStreamFormat, JsonArrayStreamFrom, StreamBodyAs, StreamBodyFromConfig,
+    JsonArrayWithEnvelopeFrom, JsonPath, StreamBodyAs, StreamBodyFromConfig, StreamBodyFromError,
 };
 use futures::prelude::*;
 use reqwest_streams::*;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use struct_path::path_segments;
 use tokio::net::TcpListener;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct MyTestStructure {
     some_test_field: String,
+}
+
+/// What the server sends: the items sit at `result.items`, between fields that arrive before
+/// and after them.
+#[derive(Debug, Serialize)]
+struct ServerEnvelope {
+    request_id: String,
+    result: ServerResult,
+    elapsed_ms: u32,
+}
+
+#[derive(Debug, Serialize)]
+struct ServerResult {
+    page: u32,
+    /// Replaced by the streamed array, so it is left empty here.
+    items: Vec<MyTestStructure>,
+}
+
+/// What the client reads of the same response: the envelope without the `items` field, which
+/// arrives as the stream.
+#[derive(Debug, Deserialize)]
+struct ClientEnvelope {
+    request_id: String,
+    result: ClientResult,
+    elapsed_ms: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct ClientResult {
+    page: u32,
+}
+
+/// What an upload carries around its items.
+#[derive(Debug, Serialize, Deserialize)]
+struct UploadEnvelope {
+    request_id: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct IngestSummary {
+    count: usize,
+    request_id: String,
+}
+
+/// Checked against `ServerEnvelope` at compile time, so renaming a field there breaks this
+/// line instead of the requests at runtime.
+fn items_path() -> [&'static str; 2] {
+    path_segments!(ServerEnvelope::result.items)
 }
 
 fn source_test_stream() -> impl Stream<Item = MyTestStructure> {
@@ -20,27 +68,37 @@ fn source_test_stream() -> impl Stream<Item = MyTestStructure> {
     }))
 }
 
-const ITEMS_PATH: [&str; 2] = ["result", "items"];
-
 async fn envelope() -> impl axum::response::IntoResponse {
     StreamBodyAs::json_array_with_envelope(
         source_test_stream(),
-        json!({
-            "request_id": "abc",
-            "result": { "page": 1, "items": null },
-            "elapsed_ms": 5
-        }),
-        ITEMS_PATH,
+        ServerEnvelope {
+            request_id: "abc".to_string(),
+            result: ServerResult {
+                page: 1,
+                items: Vec::new(),
+            },
+            elapsed_ms: 5,
+        },
+        items_path(),
     )
 }
 
-async fn ingest(mut items: JsonArrayStreamFrom<MyTestStructure>) -> Json<usize> {
+async fn ingest(
+    JsonArrayWithEnvelopeFrom {
+        mut items,
+        envelope,
+    }: JsonArrayWithEnvelopeFrom<UploadEnvelope, MyTestStructure>,
+) -> Result<Json<IngestSummary>, StreamBodyFromError> {
     let mut count = 0;
-    while let Some(item) = items.next().await {
-        item.expect("the item must deserialise");
+    while items.try_next().await?.is_some() {
         count += 1;
     }
-    Json(count)
+
+    let envelope = envelope.await?;
+    Ok(Json(IngestSummary {
+        count,
+        request_id: envelope.request_id,
+    }))
 }
 
 #[tokio::main]
@@ -52,35 +110,51 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let svc = Router::new()
         .route("/envelope", get(envelope))
         .route("/ingest", post(ingest))
-        .layer(Extension(StreamBodyFromConfig::new(
-            JsonArrayStreamFormat::at_path(ITEMS_PATH),
-        )));
+        .layer(Extension(StreamBodyFromConfig::new(JsonPath::from(
+            items_path(),
+        ))));
 
     tokio::spawn(async move {
         axum::serve(listener, svc).await.expect("server error");
     });
 
-    println!("Requesting the array at result.items");
-    let items: Vec<MyTestStructure> = reqwest::get(format!("http://{addr}/envelope"))
+    println!("Requesting the items at result.items and the envelope around them");
+    let (mut items, envelope) = reqwest::get(format!("http://{addr}/envelope"))
         .await?
-        .json_array_stream_at(ITEMS_PATH.into(), 1024)
-        .try_collect()
-        .await?;
-    println!("{items:#?}");
+        .json_array_stream_with_envelope::<ClientEnvelope, MyTestStructure>(
+        items_path().into(),
+        1024,
+    );
 
-    println!("Uploading the array at result.items");
-    let count: usize = reqwest::Client::new()
+    // The items are handled as they arrive. The envelope is complete only once the body has
+    // been read to its end, so it is awaited after them.
+    while let Some(item) = items.try_next().await? {
+        println!("{item:?}");
+    }
+    let envelope = envelope.await?;
+    println!(
+        "request {}, page {}, took {} ms",
+        envelope.request_id, envelope.result.page, envelope.elapsed_ms
+    );
+
+    println!("Uploading the items at result.items inside an envelope");
+    let summary: IngestSummary = reqwest::Client::new()
         .post(format!("http://{addr}/ingest"))
         .json_array_stream_body_with_envelope(
-            json!({ "request_id": "abc" }),
-            ITEMS_PATH,
+            UploadEnvelope {
+                request_id: "def".to_string(),
+            },
+            items_path(),
             source_test_stream(),
         )
         .send()
         .await?
         .json()
         .await?;
-    println!("received {count} items");
+    println!(
+        "received {} items for request {}",
+        summary.count, summary.request_id
+    );
 
     Ok(())
 }
