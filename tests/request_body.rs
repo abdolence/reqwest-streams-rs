@@ -318,8 +318,11 @@ mod cross_crate {
 
     mod json {
         use super::*;
-        use axum::Json;
-        use axum_streams::{JsonArrayStreamFrom, JsonNlStreamFrom};
+        use axum::{Extension, Json};
+        use axum_streams::{
+            JsonArrayStreamFormat, JsonArrayStreamFrom, JsonNlStreamFrom, JsonPath,
+            StreamBodyFromConfig,
+        };
         use reqwest_streams::JsonStreamRequest;
 
         async fn ingest_nl(mut items: JsonNlStreamFrom<Item>) -> Json<Vec<Item>> {
@@ -362,6 +365,35 @@ mod cross_crate {
             let echoed: Vec<Item> = reqwest::Client::new()
                 .post(&url)
                 .json_array_stream_body(futures::stream::iter(items()))
+                .send()
+                .await
+                .expect("the upload must succeed")
+                .json()
+                .await
+                .expect("the server must answer with what it decoded");
+
+            assert_eq!(echoed, items());
+        }
+
+        #[tokio::test]
+        async fn json_array_with_envelope_round_trips() {
+            let path = || JsonPath::new(["result", "items"]).unwrap();
+            let url = serve(
+                Router::new()
+                    .route("/ingest", post(ingest_array))
+                    .layer(Extension(StreamBodyFromConfig::new(
+                        JsonArrayStreamFormat::at_path(path()),
+                    ))),
+            )
+            .await;
+
+            let echoed: Vec<Item> = reqwest::Client::new()
+                .post(&url)
+                .json_array_stream_body_with_envelope(
+                    serde_json::json!({ "request_id": "abc", "result": { "items": null } }),
+                    path(),
+                    futures::stream::iter(items()),
+                )
                 .send()
                 .await
                 .expect("the upload must succeed")

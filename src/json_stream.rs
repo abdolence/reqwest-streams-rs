@@ -1,7 +1,7 @@
 use crate::observability::{self, INITIAL_CAPACITY};
 use crate::{ReqwestStreamOptions, StreamBodyResult};
 use async_trait::*;
-use http_streams_core::{JsonArrayStreamFormat, JsonNewLineStreamFormat};
+use http_streams_core::{JsonArrayStreamFormat, JsonNewLineStreamFormat, JsonPath};
 use serde::Deserialize;
 
 /// Extension trait for [`reqwest::Response`] that provides streaming support for the JSON array
@@ -198,6 +198,61 @@ pub trait JsonStreamResponse {
     ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
     where
         T: for<'de> Deserialize<'de> + Send + 'b;
+
+    /// Streams the array at `path` inside a JSON object, skipping the fields around it.
+    ///
+    /// A response such as `{"result":{"items":[...],"total":10}}` is read with the path
+    /// `["result", "items"]`, and its array entries are [`Deserialize`]d as type `T` with a
+    /// maximum size of `max_obj_len` bytes each. A single key converts from a string, so
+    /// `"items"` names an array at the top level of the object. An entry that does not
+    /// deserialise as `T` is yielded as an error and the stream carries on with the next one.
+    ///
+    /// # Example
+    ///
+    /// ```rust,no_run
+    /// use futures::stream::BoxStream as _;
+    /// use reqwest_streams::{JsonPath, JsonStreamResponse as _};
+    /// use serde::Deserialize;
+    ///
+    /// #[derive(Debug, Clone, Deserialize)]
+    /// struct MyTestStructure {
+    ///     some_test_field: String
+    /// }
+    ///
+    /// #[tokio::main]
+    /// async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    ///     const MAX_OBJ_LEN: usize = 64 * 1024;
+    ///
+    ///     let _stream = reqwest::get("http://localhost:8080/json-envelope")
+    ///         .await?
+    ///         .json_array_stream_at::<MyTestStructure>(
+    ///             JsonPath::new(["result", "items"])?,
+    ///             MAX_OBJ_LEN,
+    ///         );
+    ///
+    ///     Ok(())
+    /// }
+    /// ```
+    fn json_array_stream_at<'b, T>(
+        self,
+        path: impl Into<JsonPath>,
+        max_obj_len: usize,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
+    where
+        T: for<'de> Deserialize<'de> + Send + 'b;
+
+    /// Streams the array at `path` inside a JSON object, with [`ReqwestStreamOptions`].
+    ///
+    /// See [`json_array_stream_at`](Self::json_array_stream_at) for the path, and
+    /// [`ReqwestStreamOptions::on_error`] and [`ReqwestStreamOptions::on_progress`] for the
+    /// observability hooks.
+    fn json_array_stream_at_with_options<'b, T>(
+        self,
+        path: impl Into<JsonPath>,
+        options: ReqwestStreamOptions,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
+    where
+        T: for<'de> Deserialize<'de> + Send + 'b;
 }
 
 #[async_trait]
@@ -275,6 +330,36 @@ impl JsonStreamResponse for reqwest::Response {
             options,
         )
     }
+
+    fn json_array_stream_at<'b, T>(
+        self,
+        path: impl Into<JsonPath>,
+        max_obj_len: usize,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
+    where
+        T: for<'de> Deserialize<'de> + Send + 'b,
+    {
+        self.json_array_stream_at_with_options(
+            path,
+            ReqwestStreamOptions::new().max_obj_len(max_obj_len),
+        )
+    }
+
+    fn json_array_stream_at_with_options<'b, T>(
+        self,
+        path: impl Into<JsonPath>,
+        options: ReqwestStreamOptions,
+    ) -> impl futures::Stream<Item = StreamBodyResult<T>> + Send + 'b
+    where
+        T: for<'de> Deserialize<'de> + Send + 'b,
+    {
+        observability::decode_response(
+            self,
+            JsonArrayStreamFormat::at_path(path),
+            "json_array",
+            options,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -284,8 +369,10 @@ mod tests {
     use crate::test_client::*;
     use axum::{routing::*, Router};
     use axum_streams::*;
+    use crate::{JsonPath, ReqwestStreamOptions};
     use futures::stream;
     use serde::Serialize;
+    use serde_json::json;
 
     #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
     struct MyTestStructure {
@@ -488,5 +575,74 @@ mod tests {
         let items: Vec<MyTestStructure> = res.try_collect().await.unwrap();
 
         assert_eq!(items, test_stream_vec);
+    }
+
+    #[tokio::test]
+    async fn deserialize_json_array_stream_at_nested_path() {
+        let test_stream_vec = generate_test_structures();
+
+        let envelope = json!({
+            "request_id": "abc",
+            "result": { "page": 1, "items": null, "total": 100 },
+            "elapsed_ms": 5
+        });
+        let app = Router::new().route(
+            "/",
+            get(|| async {
+                StreamBodyAs::json_array_with_envelope(
+                    stream::iter(generate_test_structures()),
+                    envelope,
+                    axum_streams::JsonPath::new(["result", "items"]).unwrap(),
+                )
+            }),
+        );
+
+        let client = TestClient::new(app).await;
+
+        let items: Vec<MyTestStructure> = client
+            .get("/")
+            .send()
+            .await
+            .unwrap()
+            .json_array_stream_at::<MyTestStructure>(
+                JsonPath::new(["result", "items"]).unwrap(),
+                1024,
+            )
+            .try_collect()
+            .await
+            .unwrap();
+
+        assert_eq!(items, test_stream_vec);
+    }
+
+    #[tokio::test]
+    async fn deserialize_json_array_stream_at_top_level_key_with_options() {
+        let app = Router::new().route(
+            "/",
+            get(|| async {
+                StreamBodyAs::json_array_with_envelope(
+                    stream::iter(1..=10),
+                    json!({ "count": 10, "values": null, "next": null }),
+                    "values",
+                )
+            }),
+        );
+
+        let client = TestClient::new(app).await;
+
+        let items: Vec<i32> = client
+            .get("/")
+            .send()
+            .await
+            .unwrap()
+            .json_array_stream_at_with_options::<i32>(
+                "values",
+                ReqwestStreamOptions::new().max_obj_len(1024),
+            )
+            .try_collect()
+            .await
+            .unwrap();
+
+        assert_eq!(items, (1..=10).collect::<Vec<_>>());
     }
 }

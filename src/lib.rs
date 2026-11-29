@@ -8,6 +8,7 @@
 //! - CSV stream format
 //! - [Protobuf] len-prefixed stream format
 //! - [Apache Arrow IPC] stream format
+//! - raw bytes and UTF-8 text, optionally split on a delimiter
 //!
 //! This type of responses are useful when you are reading huge stream of objects from some source (such as database, file, etc)
 //! and want to avoid huge memory allocations to store on the server side.
@@ -16,10 +17,12 @@
 //!
 //! **Note:** The `default` features do not include any formats.
 //!
-//! - `json`: JSON array and JSON Lines (JSONL) stream formats
+//! - `json`: JSON array, also at a nested path of object keys, and JSON Lines (JSONL) stream formats
 //! - `csv`: CSV stream format
 //! - `protobuf`: [Protobuf] len-prefixed stream format
 //! - `arrow`: [Apache Arrow IPC] stream format
+//! - `bytes`: raw bytes stream format
+//! - `text`: UTF-8 text stream format; enables `bytes`
 //! - `tracing`: report progress and errors through [tracing]
 //!
 //! # Example
@@ -128,6 +131,7 @@
 mod macros;
 
 cfg_json! {
+    pub use http_streams_core::{EmptyJsonPathError, JsonPath};
     pub use json_body::JsonStreamRequest;
     pub use json_stream::JsonStreamResponse;
     mod json_body;
@@ -139,6 +143,22 @@ cfg_csv! {
     pub use csv_stream::CsvStreamResponse;
     mod csv_body;
     mod csv_stream;
+}
+
+cfg_bytes! {
+    pub use bytes_body::BytesStreamRequest;
+    pub use bytes_stream::BytesStreamResponse;
+    pub use http_streams_core::BytesStreamFormat;
+    mod bytes_body;
+    mod bytes_stream;
+}
+
+cfg_text! {
+    pub use http_streams_core::TextStreamFormat;
+    pub use text_body::TextStreamRequest;
+    pub use text_stream::TextStreamResponse;
+    mod text_body;
+    mod text_stream;
 }
 
 use crate::error::StreamBodyError;
@@ -180,8 +200,15 @@ pub type StreamBodyResult<T> = std::result::Result<T, StreamBodyError>;
 /// incompatible copy of them.
 pub use http_streams_core;
 
-cfg_formats! {
-    // Only the format modules' tests use it, so with no format enabled there is no caller.
-    #[cfg(test)]
-    mod test_client;
-}
+// Only the tests of the formats that decode a body in their module use it, so without one
+// there is no caller.
+#[cfg(all(
+    test,
+    any(
+        feature = "json",
+        feature = "csv",
+        feature = "protobuf",
+        feature = "arrow"
+    )
+))]
+mod test_client;

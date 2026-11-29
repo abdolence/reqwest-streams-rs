@@ -10,6 +10,7 @@ Library provides HTTP response streaming support for [reqwest](https://github.co
 - CSV stream
 - Protobuf len-prefixed stream format
 - Arrow IPC stream format
+- Bytes and UTF-8 text, optionally split on a delimiter
 
 This type of responses are useful when you are reading huge stream of objects from some source (such as database, file, etc)
 and want to avoid huge memory allocation.
@@ -19,7 +20,7 @@ and want to avoid huge memory allocation.
 Cargo.toml:
 ```toml
 [dependencies]
-reqwest-streams = { version = "0.19", features=["json", "csv", "protobuf", "arrow"] }
+reqwest-streams = { version = "0.21", features=["json", "csv", "protobuf", "arrow", "text"] }
 ```
 
 Example code:
@@ -68,7 +69,8 @@ client
 ```
 
 There is one method per format — `json_array_stream_body`, `json_nl_stream_body`,
-`csv_stream_body`, `protobuf_stream_body`, `arrow_ipc_stream_body` — each with a `try_` variant
+`csv_stream_body`, `protobuf_stream_body`, `arrow_ipc_stream_body`, `bytes_stream_body`,
+`text_stream_body` — each with a `try_` variant
 taking a fallible source stream. The `Content-Type` is set from the format.
 
 For options, or for a body you want to hand to `multipart` or a hand-built request, build a
@@ -113,6 +115,65 @@ of this stops it working, but each will surprise you if unexpected:
 Errors from your source stream abort the request. When that happens hyper usually flattens the
 cause away, so `send()` returns a generic transport error — `ReqwestStreamBodyOptions::on_error`
 is often the only way to see what actually failed.
+
+## Bytes and text
+
+The `bytes` and `text` features read a body as raw bytes or as UTF-8 text, split on an optional
+delimiter. `text` enables `bytes`.
+
+```rust
+use reqwest_streams::{TextStreamFormat, TextStreamRequest, TextStreamResponse};
+
+let format = TextStreamFormat::new().with_delimiter("\n");
+
+// Download: one String per line
+let lines = reqwest::get("http://localhost:8080/lines")
+    .await?
+    .text_stream(format.clone(), 64 * 1024);
+
+// Upload: the delimiter is written after every item
+client
+    .post("http://localhost:8080/ingest")
+    .text_stream_body(format, lines_to_send)
+    .send()
+    .await?;
+```
+
+- `BytesStreamFormat` and `TextStreamFormat` take `with_delimiter`, which is written after every
+  item, or `with_separator`, which is written between items;
+- `bytes_frames_stream` yields `Bytes` and `text_stream` yields `String`, each with a
+  `_with_options` variant; the name `bytes_stream` is taken by `reqwest::Response`;
+- `bytes_stream_body` and `text_stream_body` upload with `Content-Type: application/octet-stream`
+  and `text/plain; charset=utf-8`;
+- `max_obj_len` is the maximum length of a frame. With no delimiter the body is cut into frames
+  of that size, and `usize::MAX` yields the whole body as one item;
+- text is cut on a character boundary, and an item that is not valid UTF-8 is yielded as an
+  error while the stream continues.
+
+Items are written as they are, with no escaping, so an item that contains the delimiter is split
+in two when it is read.
+
+Full example available [here](examples/text-stream.rs).
+
+## Nested JSON arrays
+
+An array inside a JSON object is read with `json_array_stream_at`, which takes the path of object
+keys to the array and skips the fields around it:
+
+```rust
+use reqwest_streams::{JsonPath, JsonStreamResponse};
+
+// {"result": {"items": [...], "total": 10}}
+let items = reqwest::get("http://localhost:8080/search")
+    .await?
+    .json_array_stream_at::<MyItem>(JsonPath::new(["result", "items"])?, 64 * 1024);
+```
+
+A single key converts from a string, so `"items"` names an array at the top level. Uploads use
+`json_array_stream_body_with_envelope`, which writes the array into a serialised envelope as the
+items arrive.
+
+Full example available [here](examples/json-nested-stream.rs).
 
 ## Observing errors
 
