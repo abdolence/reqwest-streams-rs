@@ -137,6 +137,13 @@ impl ReqwestStreamOptions {
         opts.progress_items = self.progress_items;
         opts
     }
+
+    /// The decode limits of these options, for the shared decoding.
+    pub(crate) fn decode_options(&self) -> http_streams_core::DecodeOptions {
+        http_streams_core::DecodeOptions::new()
+            .max_obj_len(self.max_obj_len)
+            .buf_capacity(self.buf_capacity)
+    }
 }
 
 /// Builds the accounting handle for one response.
@@ -183,9 +190,7 @@ fn counted_body(
     // Taken before `bytes_stream()` consumes the response.
     let progress = response_progress(format_name, &response, options);
 
-    let decode_options = http_streams_core::DecodeOptions::new()
-        .max_obj_len(options.max_obj_len)
-        .buf_capacity(options.buf_capacity);
+    let decode_options = options.decode_options();
 
     let bytes = http_streams_core::count_bytes(
         futures::TryStreamExt::map_err(response.bytes_stream(), std::io::Error::other),

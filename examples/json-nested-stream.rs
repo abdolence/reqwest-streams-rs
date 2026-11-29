@@ -1,7 +1,8 @@
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use axum_streams::{
-    JsonArrayWithEnvelopeFrom, JsonPath, StreamBodyAs, StreamBodyFromConfig, StreamBodyFromError,
+    JsonArrayStreamFormat, JsonArrayWithEnvelopeFrom, StreamBodyAs, StreamBodyFromConfig,
+    StreamBodyFromError,
 };
 use futures::prelude::*;
 use reqwest_streams::*;
@@ -58,9 +59,7 @@ struct IngestSummary {
 
 /// Checked against `ServerEnvelope` at compile time, so renaming a field there breaks this
 /// line instead of the requests at runtime.
-fn items_path() -> [&'static str; 2] {
-    path_segments!(ServerEnvelope::result.items)
-}
+const ITEMS_PATH: [&str; 2] = path_segments!(ServerEnvelope::result.items);
 
 fn source_test_stream() -> impl Stream<Item = MyTestStructure> {
     stream::iter((1..=5).map(|index| MyTestStructure {
@@ -79,7 +78,7 @@ async fn envelope() -> impl axum::response::IntoResponse {
             },
             elapsed_ms: 5,
         },
-        items_path(),
+        ITEMS_PATH,
     )
 }
 
@@ -110,21 +109,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let svc = Router::new()
         .route("/envelope", get(envelope))
         .route("/ingest", post(ingest))
-        .layer(Extension(StreamBodyFromConfig::new(JsonPath::from(
-            items_path(),
-        ))));
+        .layer(Extension(StreamBodyFromConfig::new(
+            JsonArrayStreamFormat::at_path(ITEMS_PATH),
+        )));
 
     tokio::spawn(async move {
         axum::serve(listener, svc).await.expect("server error");
     });
 
     println!("Requesting the items at result.items and the envelope around them");
-    let (mut items, envelope) = reqwest::get(format!("http://{addr}/envelope"))
-        .await?
+    let response = reqwest::get(format!("http://{addr}/envelope")).await?;
+    let (mut items, envelope) = response
         .json_array_stream_with_envelope::<ClientEnvelope, MyTestStructure>(
-        items_path().into(),
-        1024,
-    );
+            ITEMS_PATH.into(),
+            1024,
+        );
 
     // The items are handled as they arrive. The envelope is complete only once the body has
     // been read to its end, so it is awaited after them.
@@ -144,7 +143,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             UploadEnvelope {
                 request_id: "def".to_string(),
             },
-            items_path(),
+            ITEMS_PATH,
             source_test_stream(),
         )
         .send()

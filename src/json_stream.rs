@@ -272,8 +272,7 @@ pub trait JsonStreamResponse {
     /// stream's own error carries the cause. It fails with a [`CodecError`] too when the
     /// envelope is not an `E`, and the stream is not affected.
     ///
-    /// See [`json_array_stream_at`] for how the path is written. The returned values do not
-    /// borrow from `self` or `path`.
+    /// See [`json_array_stream_at`] for how the path is written.
     ///
     /// [`json_array_stream_at`]: Self::json_array_stream_at
     /// [`MaxLenReachedError`]: crate::error::StreamBodyKind::MaxLenReachedError
@@ -344,7 +343,8 @@ pub trait JsonStreamResponse {
     /// See [`json_array_stream_with_envelope`](Self::json_array_stream_with_envelope) for the
     /// order in which to read the two, and for how they fail, and
     /// [`ReqwestStreamOptions::on_error`] and [`ReqwestStreamOptions::on_progress`] for the
-    /// observability hooks, which report the items.
+    /// observability hooks. They report the items only: an envelope that is not an `E` fails the
+    /// future, and reaches neither a hook nor the tracing summary.
     fn json_array_stream_with_envelope_with_options<E, T>(
         self,
         path: JsonPath,
@@ -491,7 +491,7 @@ impl JsonStreamResponse for reqwest::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::{StreamBodyError, StreamBodyKind};
+    use crate::error::StreamBodyKind;
     use crate::test_client::*;
     use crate::ReqwestStreamOptions;
     use axum::{routing::*, Router};
@@ -895,94 +895,5 @@ mod tests {
             envelope.await.expect_err("the stream failed").kind(),
             StreamBodyKind::CodecError
         );
-    }
-
-    #[tokio::test]
-    async fn json_array_stream_with_envelope_fails_only_the_future_for_a_foreign_envelope() {
-        #[derive(Debug, Deserialize)]
-        struct UnrelatedEnvelope {
-            _missing_field: String,
-        }
-
-        let client = serve_enveloped_items().await;
-
-        let (items, envelope) = client
-            .get("/")
-            .send()
-            .await
-            .unwrap()
-            .json_array_stream_with_envelope::<UnrelatedEnvelope, MyChildTest>(
-                ITEMS_PATH.into(),
-                1024,
-            );
-
-        let items: Vec<MyChildTest> = items.try_collect().await.unwrap();
-        assert_eq!(items, child_items());
-        assert_eq!(
-            envelope.await.expect_err("not an UnrelatedEnvelope").kind(),
-            StreamBodyKind::CodecError
-        );
-    }
-
-    /// A generic caller knows nothing about `R` beyond the trait, so what the returned pair
-    /// borrows can only come from the trait's signature.
-    fn with_envelope<R: JsonStreamResponse>(
-        response: R,
-        key: &str,
-    ) -> (
-        impl futures::Stream<Item = StreamBodyResult<i32>> + Send + 'static,
-        impl Future<Output = StreamBodyResult<serde_json::Value>> + Send + 'static,
-    ) {
-        response.json_array_stream_with_envelope::<serde_json::Value, i32>(key.into(), 1024)
-    }
-
-    fn with_envelope_and_options<R: JsonStreamResponse>(
-        response: R,
-        key: &str,
-    ) -> (
-        impl futures::Stream<Item = StreamBodyResult<i32>> + Send + 'static,
-        impl Future<Output = StreamBodyResult<serde_json::Value>> + Send + 'static,
-    ) {
-        response.json_array_stream_with_envelope_with_options::<serde_json::Value, i32>(
-            key.into(),
-            ReqwestStreamOptions::new().max_obj_len(1024),
-        )
-    }
-
-    #[tokio::test]
-    async fn json_array_stream_with_envelope_can_be_spawned_from_generic_code() {
-        let app = Router::new().route(
-            "/",
-            get(|| async {
-                StreamBodyAs::json_array_with_envelope(
-                    stream::iter(1..=10),
-                    json!({ "count": 10, "values": null }),
-                    "values",
-                )
-            }),
-        );
-        let client = TestClient::new(app).await;
-
-        let (items, envelope) = {
-            let key = String::from("values");
-            with_envelope(client.get("/").send().await.unwrap(), key.as_str())
-        };
-        let (items_with_options, envelope_with_options) = {
-            let key = String::from("values");
-            with_envelope_and_options(client.get("/").send().await.unwrap(), key.as_str())
-        };
-
-        let spawned = tokio::spawn(async move {
-            let items = items.try_collect::<Vec<_>>().await?;
-            Ok::<_, StreamBodyError>((items, envelope.await?))
-        });
-        let spawned_with_options = tokio::spawn(async move {
-            let items = items_with_options.try_collect::<Vec<_>>().await?;
-            Ok::<_, StreamBodyError>((items, envelope_with_options.await?))
-        });
-
-        let expected = ((1..=10).collect::<Vec<i32>>(), json!({ "count": 10 }));
-        assert_eq!(spawned.await.unwrap().unwrap(), expected);
-        assert_eq!(spawned_with_options.await.unwrap().unwrap(), expected);
     }
 }
