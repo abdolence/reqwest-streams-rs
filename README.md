@@ -92,15 +92,13 @@ short objects emits one chunked-transfer frame per item.
 
 ### Caveats
 
-Streaming a *request* body is much less universally supported than streaming a response. None
-of this stops it working, but each will surprise you if unexpected:
+Streaming a *request* body is much less universally supported than streaming a response:
 
 1. **The body cannot be replayed.** `try_clone()` returns `None`, so retry middleware cannot
    retry the request.
 2. **A redirect silently sends an empty body.** `reqwest` follows redirects through a layer
    that substitutes a default body when the original cannot be cloned — an *empty* one, with no
-   error. **Use `redirect::Policy::none()` for streaming uploads.** This is the sharpest edge
-   here and the least obvious.
+   error. **Use `redirect::Policy::none()` for streaming uploads.**
 3. **Transfer-Encoding is chunked**, since no `Content-Length` can be computed. Some API
    gateways reject chunked request bodies. HTTP/2 is unaffected.
 4. **`Expect: 100-continue` is not supported** by hyper, so you may upload a great deal before
@@ -118,7 +116,7 @@ is often the only way to see what actually failed.
 ## Bytes and text
 
 The `bytes` and `text` features read and write a body as raw bytes or UTF-8 text, split on an
-optional delimiter, and a frame longer than `max_obj_len` is cut there, with or without a
+optional delimiter. A frame longer than `max_obj_len` is cut there, with or without a
 delimiter, rather than failing the stream.
 
 ```rust
@@ -220,7 +218,7 @@ one; a malformed frame, by contrast, does end the stream.
 ## Observing progress
 
 A response is read lazily, long after the call that created it returned, so nothing at the call
-site can tell you how much of it actually arrived. Enable the `tracing` feature to have the
+site can tell you how much of it arrived. Enable the `tracing` feature to have the
 library report that for you:
 
 ```toml
@@ -238,8 +236,8 @@ stopped reading early, which is otherwise invisible), and `failed`, which report
 instead, alongside the errors themselves. A stream that was built but never polled reports
 nothing at all.
 
-Raise it to `RUST_LOG=reqwest_streams=debug,http_streams_core=debug` and long-running streams
-additionally report progress about once a second:
+Set the filter to `RUST_LOG=reqwest_streams=debug,http_streams_core=debug` and long-running
+streams also report progress about once a second:
 
 ```text
 DEBUG http_streams_core::stream{format="json_array" status=200}: Streaming an HTTP body items=45 bytes=1295 elapsed_ms=510
@@ -250,9 +248,9 @@ INFO  http_streams_core::stream{format="json_array" status=200 items=300 bytes=8
 Everything is recorded on an `http_streams_core::stream` span, created while your own
 span is still current, so collectors nest it under your request and read `items`, `bytes`,
 `errors`, `elapsed_ms` and `outcome` as span attributes rather than as log text. The span also
-carries the response `status` and, when the server sent one, its `content_length`, which is
-what lets you turn `bytes` into a completion percentage. Use `http_streams_core=trace` to
-additionally get an event per body chunk.
+carries the response `status` and, when the server sent one, its `content_length`. Compare
+`bytes` with `content_length` to get a completion percentage. `http_streams_core=trace` adds an
+event per body chunk.
 
 The target is `http_streams_core` rather than `reqwest_streams` because the accounting is
 shared with the server-side crate; the `direction` and `side` span fields tell the four cases
@@ -262,9 +260,8 @@ apart. Name both targets in your filter, so that anything this crate logs itself
 RUST_LOG=reqwest_streams=debug,http_streams_core=debug
 ```
 
-Reporting is time-based by default, so the number of lines is bound by how long a stream runs
-and not by how much it carries. Both triggers are configurable, and progress is also reported
-whenever the item count crosses a step if you ask for one:
+Progress is reported at most once a second by default, however many items the stream carries.
+`progress_interval` changes the interval, and `progress_items` adds a report every N items:
 
 ```rust
     response.json_array_stream_with_options::<MyTestStructure>(
@@ -289,7 +286,7 @@ The same accounting is available without tracing, for metrics:
 `items` counts the objects successfully decoded, so an item that failed to decode is not
 counted, and an item is whatever the format produces: for the Arrow format that is a
 `RecordBatch`, not a row. `bytes` counts what reqwest handed over, which is *after* transfer-
-and content-decoding — with reqwest's `gzip` or `brotli` features enabled that is the
+and content-decoding. With reqwest's `gzip` or `brotli` features enabled that is the
 decompressed size, not the size on the wire.
 
 Note that `ReqwestStreamOptions::new()` does **not** limit object size: unlike the
@@ -315,8 +312,8 @@ async fn ingest(mut items: JsonNlStreamFrom<MyItem>) -> Json<u64> { /* ... */ }
 ```
 
 Both crates encode and decode through the same
-[http-streams-core](https://github.com/abdolence/http-streams-core-rs), so the two sides cannot
-drift apart.
+[http-streams-core](https://github.com/abdolence/http-streams-core-rs), so both sides read and write
+the same formats.
 
 ## Licence
 Apache Software License (ASL)
