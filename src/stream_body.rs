@@ -103,7 +103,7 @@ impl ReqwestStreamBodyOptions {
     ///
     /// Worth more here than on the response side. When a request body errors, hyper aborts the
     /// request and [`send`] returns a generic transport error with the original cause usually
-    /// flattened away — so this is often the only way to find out *what* failed.
+    /// flattened away, so this is often the only way to find out *what* failed.
     ///
     /// [`send`]: reqwest::RequestBuilder::send
     pub fn on_error<F>(mut self, handler: F) -> Self

@@ -49,7 +49,7 @@ pub trait CsvStreamResponse {
     /// Streams the response as CSV, with [`ReqwestStreamOptions`].
     ///
     /// `with_csv_header` and `delimiter` stay here rather than moving into the options because
-    /// they describe the CSV format itself, not how the stream is read.
+    /// they describe the CSV format itself. The options describe how the stream is read.
     ///
     /// This is the variant that gives you the observability hooks: see
     /// [`ReqwestStreamOptions::on_error`] and [`ReqwestStreamOptions::on_progress`].

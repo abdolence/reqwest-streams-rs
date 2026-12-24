@@ -17,7 +17,7 @@ pub trait ArrowIpcStreamResponse {
     ///
     /// This is the variant that gives you the observability hooks: see
     /// [`ReqwestStreamOptions::on_error`] and [`ReqwestStreamOptions::on_progress`]. Note that
-    /// an item here is a [`RecordBatch`], not a row.
+    /// an item here is a whole [`RecordBatch`], however many rows it holds.
     fn arrow_ipc_stream_with_options<'a>(
         self,
         options: ReqwestStreamOptions,

@@ -8,7 +8,7 @@ use serde::Serialize;
 /// Extension trait for [`reqwest::RequestBuilder`] that streams a JSON request body.
 ///
 /// The `try_` variants take a fallible source stream. See [`ReqwestStreamBody`] for the HTTP
-/// caveats that apply to every streamed request body — the redirect one in particular.
+/// caveats that apply to every streamed request body, the redirect one in particular.
 pub trait JsonStreamRequest {
     /// Streams `stream` as a JSON array, setting `Content-Type: application/json`.
     ///

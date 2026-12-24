@@ -30,7 +30,7 @@ const DEFAULT_PROGRESS_INTERVAL: Duration = http_streams_core::DEFAULT_PROGRESS_
 /// # Note on `max_obj_len`
 ///
 /// Unlike the positional-argument methods, which make you choose a limit, a freshly built
-/// `ReqwestStreamOptions` does **not** limit object size — [`max_obj_len`] defaults to
+/// `ReqwestStreamOptions` does **not** limit object size: [`max_obj_len`] defaults to
 /// [`usize::MAX`]. Set it explicitly when reading from a source you do not control.
 ///
 /// [`max_obj_len`]: ReqwestStreamOptions::max_obj_len
@@ -151,7 +151,7 @@ impl ReqwestStreamOptions {
 /// Must be called before `bytes_stream()` consumes the response: `status` and
 /// `content_length` go on the span, and the latter is what lets an operator turn `bytes` into
 /// a completion percentage. This is a client-side opportunity the server side does not have,
-/// and the reason this function lives here rather than in core — core cannot name
+/// and the reason this function lives here rather than in core: core cannot name
 /// [`reqwest::Response`].
 ///
 /// The URL is deliberately *not* recorded: it carries query strings and userinfo, which
