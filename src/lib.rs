@@ -102,7 +102,7 @@
 //!
 //! # Observing stream progress
 //!
-//! Nothing at the call site can tell you how much of a response actually arrived, because it
+//! Nothing at the call site can tell you how much of a response arrived, because it
 //! is read long after the call returned. With the `tracing` feature every stream reports its
 //! totals once at `INFO` when it ends, on an `http_streams_core::stream` span:
 //!
@@ -195,8 +195,8 @@ pub mod error;
 pub type StreamBodyResult<T> = std::result::Result<T, StreamBodyError>;
 
 /// The shared core, re-exported so downstream code can name the types this crate's public API
-/// mentions without adding its own dependency — and so it cannot end up with a second,
-/// incompatible copy of them.
+/// mentions without adding its own dependency, which could resolve to a second, incompatible
+/// copy of them.
 pub use http_streams_core;
 
 cfg_formats! {

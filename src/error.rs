@@ -1,6 +1,6 @@
 //! Error types for streaming responses.
 //!
-//! These now live in [`http_streams_core`] and are shared with `axum-streams`, so that a body
+//! These are defined in [`http_streams_core`] and shared with `axum-streams`, so that a body
 //! encoded by one and decoded by the other reports failures through one type. They are
 //! re-exported here under the names they have always had.
 //!

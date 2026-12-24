@@ -1,7 +1,7 @@
 //! Streaming a request body.
 //!
-//! The mirror of this crate's response side: instead of decoding a body into a stream of
-//! items, this encodes a stream of items into a body you can `POST` or `PUT`.
+//! Where the response side of this crate decodes a body into a stream of items, this module
+//! encodes a stream of items into a body you can `POST` or `PUT`.
 
 use crate::observability::{ReqwestStreamErrorHandler, ReqwestStreamProgress, ReqwestStreamProgressHandler};
 use crate::{StreamBodyError, StreamBodyResult};
@@ -19,9 +19,9 @@ use std::time::Duration;
 
 /// Options for a streamed request body.
 ///
-/// Separate from [`ReqwestStreamOptions`] on purpose: that one carries `max_obj_len` and
-/// `buf_capacity`, which are decode-side concepts — a guard against a hostile peer, and the
-/// size of a read buffer. Neither means anything when you are the one producing the bytes.
+/// Separate from [`ReqwestStreamOptions`] because that one carries `max_obj_len` and
+/// `buf_capacity`, which are decode-side concepts: a guard against a hostile peer and the size
+/// of a read buffer. Neither means anything when you are the one producing the bytes.
 ///
 /// [`ReqwestStreamOptions`]: crate::ReqwestStreamOptions
 #[non_exhaustive]
@@ -38,7 +38,7 @@ pub struct ReqwestStreamBodyOptions {
     pub on_progress: Option<ReqwestStreamProgressHandler>,
     /// How often to report interim progress. One second by default.
     pub progress_interval: Option<Duration>,
-    /// Additionally report progress every N items.
+    /// Also report progress every N items.
     pub progress_items: Option<u64>,
 }
 
@@ -129,7 +129,7 @@ impl ReqwestStreamBodyOptions {
         self
     }
 
-    /// Additionally reports progress every `items` items.
+    /// Also reports progress every `items` items.
     pub fn progress_items(mut self, items: u64) -> Self {
         self.progress_items = Some(items);
         self
@@ -152,12 +152,11 @@ impl ReqwestStreamBodyOptions {
 ///
 /// # HTTP caveats
 ///
-/// Streaming a *request* body is much less universally supported than streaming a response.
-/// None of the following stops it working, but each will surprise you if it is not expected.
+/// Streaming a *request* body is much less universally supported than streaming a response:
 ///
 /// 1. **The body cannot be replayed.** [`RequestBuilder::try_clone`] returns `None` for a
-///    streaming body, so retry middleware — `reqwest-retry` and anything like it — cannot
-///    retry the request.
+///    streaming body, so retry middleware such as `reqwest-retry` cannot retry the
+///    request.
 /// 2. **A redirect silently sends an empty body.** `reqwest` follows redirects through a
 ///    middleware that substitutes a default body when the original cannot be cloned, and for
 ///    `reqwest` that default is an *empty* body. A 307 or 308 on a streaming upload therefore
@@ -307,8 +306,8 @@ impl ReqwestStreamBody {
 
     /// The encoded bytes, for callers who are not sending an HTTP request.
     ///
-    /// Public on purpose: it makes the body testable without a server, and lets you write the
-    /// same encoding to a file, a socket, or an object-store SDK.
+    /// It makes the body testable without a server, and lets you write the same encoding to
+    /// a file, a socket, or an object-store SDK.
     pub fn into_stream(self) -> BoxStream<'static, StreamBodyResult<Bytes>> {
         self.stream
     }

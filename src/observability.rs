@@ -1,10 +1,10 @@
 //! Observability for streaming responses.
 //!
-//! The accounting itself lives in [`http_streams_core`] and is shared with `axum-streams`,
-//! which had grown an identical implementation independently. What stays here is
-//! [`ReqwestStreamOptions`] — it carries decode-side fields that mean nothing on the encode
-//! side, and its inherent builder methods could not be added to a type defined elsewhere
-//! (E0116) — plus the one thing core cannot see: a [`reqwest::Response`].
+//! The accounting is implemented in [`http_streams_core`] and shared with `axum-streams`. This
+//! module holds [`ReqwestStreamOptions`] and the code that reads a [`reqwest::Response`], which
+//! core cannot see. The options are defined here because they carry decode-side fields
+//! that mean nothing on the encode side, and their inherent builder methods could not be added
+//! to a type defined elsewhere (E0116).
 
 use http_streams_core::{Direction, Progress, ProgressOptions, Side, StreamContext};
 use std::sync::Arc;
@@ -116,11 +116,11 @@ impl ReqwestStreamOptions {
         self
     }
 
-    /// Additionally reports progress every `items` items.
+    /// Also reports progress every `items` items.
     ///
-    /// Off by default, and deliberately so: it is a linear step, so a large stream reports a
-    /// number of times proportional to its size. Prefer [`Self::progress_interval`] unless you
-    /// specifically want item-granular checkpoints.
+    /// Off by default, because it is a linear step: a large stream reports a number of times
+    /// proportional to its size. Prefer [`Self::progress_interval`] unless you want
+    /// item-granular checkpoints.
     pub fn progress_items(mut self, items: u64) -> Self {
         self.progress_items = Some(items);
         self
