@@ -99,7 +99,7 @@ impl ReqwestStreamOptions {
     /// When the feature is enabled both happen.
     ///
     /// The counters are only maintained when someone is listening, so a stream with no
-    /// callback and no `tracing` subscriber interested in `reqwest_streams` pays nothing.
+    /// callback and no `tracing` subscriber interested in `http_streams_core` pays nothing.
     pub fn on_progress<F>(mut self, handler: F) -> Self
     where
         F: Fn(&ReqwestStreamProgress) + Send + Sync + 'static,

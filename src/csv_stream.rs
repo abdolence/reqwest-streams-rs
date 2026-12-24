@@ -5,11 +5,10 @@ use serde::Deserialize;
 
 /// Extension trait for [`reqwest::Response`] that provides streaming support for the CSV format.
 pub trait CsvStreamResponse {
-    /// Streams the response as CSV, where each line is a CSV row.
+    /// Streams the response as CSV, where each record is one item.
     ///
     /// The stream will [`Deserialize`] entries as type `T` with a maximum size of `max_obj_len`
-    /// bytes. If `max_obj_len` is [`usize::MAX`], lines will be read until a newline (`\n`)
-    /// character is reached.
+    /// bytes. If `max_obj_len` is [`usize::MAX`], the size of an entry is not limited.
     ///
     /// If `with_csv_header` is `true`, the stream will skip the first row (the CSV header).
     ///

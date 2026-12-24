@@ -95,10 +95,13 @@
 //!
 //! # Observing stream errors
 //!
-//! An error that happens mid-stream is yielded as an item, so a consumer that stops at the
-//! first one silently gets a truncated result. Use [`ReqwestStreamOptions::on_error`] to
-//! observe them, or enable the `tracing` feature to have them logged at `ERROR` on the
-//! `reqwest_streams` target.
+//! An error that happens mid-stream is yielded as an item. `try_collect()`, and `?` inside a
+//! loop, stop at the first one and return it. `try_collect()` also drops the items read before
+//! it. A loop such as `while let Some(Ok(item)) = items.next().await` ends at the first error
+//! and drops the error.
+//!
+//! Use [`ReqwestStreamOptions::on_error`] to observe errors, or enable the `tracing` feature to
+//! have them logged at `ERROR` on the `http_streams_core` target.
 //!
 //! # Observing stream progress
 //!
@@ -112,9 +115,8 @@
 //!
 //! The `outcome` tells apart the three ways a stream can end: `completed`, `aborted` (the
 //! consumer stopped reading early) and `failed`, which reports at `ERROR` instead. Raise the
-//! filter to `reqwest_streams=debug,http_streams_core=debug` for a progress line about once a
-//! second, and to `http_streams_core=trace` for one per body chunk. Naming both targets keeps
-//! anything this crate logs itself visible alongside the shared accounting.
+//! filter to `http_streams_core=debug` for a progress line about once a second, and to
+//! `http_streams_core=trace` for one per body chunk.
 //!
 //! The target is `http_streams_core` rather than `reqwest_streams` because the accounting is
 //! shared with `axum-streams`; the `direction` and `side` span fields tell the cases apart.

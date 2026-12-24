@@ -10,8 +10,7 @@ pub trait JsonStreamResponse {
     /// Streams the response as a JSON array.
     ///
     /// The stream will [`Deserialize`] entries as type `T` with a maximum size of `max_obj_len`
-    /// bytes. If `max_obj_len` is [`usize::MAX`], lines will be read until a newline (`\n`)
-    /// character is reached.
+    /// bytes. If `max_obj_len` is [`usize::MAX`], the size of an entry is not limited.
     ///
     /// # Example
     ///
@@ -45,8 +44,7 @@ pub trait JsonStreamResponse {
     /// Streams the response as a JSON array.
     ///
     /// The stream will [`Deserialize`] entries as type `T` with a maximum size of `max_obj_len`
-    /// bytes. If `max_obj_len` is [`usize::MAX`], lines will be read until a newline (`\n`)
-    /// character is reached.
+    /// bytes. If `max_obj_len` is [`usize::MAX`], the size of an entry is not limited.
     ///
     /// `buf_capacity` is the initial capacity of the stream's decoding buffer.
     ///

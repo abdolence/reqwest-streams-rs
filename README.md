@@ -94,8 +94,9 @@ short objects emits one chunked-transfer frame per item.
 
 Streaming a *request* body is much less universally supported than streaming a response:
 
-1. **The body cannot be replayed.** `try_clone()` returns `None`, so retry middleware cannot
-   retry the request.
+1. **The body cannot be replayed.** `try_clone()` returns `None`. The `reqwest-retry`
+   middleware fails such a request before sending it. Send streaming uploads through a client
+   without that middleware.
 2. **A redirect loses the upload.** `reqwest` cannot send a streamed body twice. **Use
    `redirect::Policy::none()` for streaming uploads**, and treat a 3xx status as a failed upload.
 3. **Transfer-Encoding is chunked**, since no `Content-Length` can be computed. Some API
@@ -108,9 +109,10 @@ Streaming a *request* body is much less universally supported than streaming a r
 6. **Timeouts cover the whole exchange**, so a slow *source* stream can trip
    `RequestBuilder::timeout`.
 
-Errors from your source stream abort the request. When that happens hyper usually flattens the
-cause away, so `send()` returns a generic transport error. `ReqwestStreamBodyOptions::on_error`
-is often the only way to see what actually failed.
+Errors from your source stream abort the request. If the server has not answered yet, `send()`
+returns a transport error, and over HTTP/1.1 the original error is in its `source()` chain. Over
+HTTP/2, or once the response has started, the original error is lost: set
+`ReqwestStreamBodyOptions::on_error`, or enable the `tracing` feature, to see what failed.
 
 ## Bytes and text
 
@@ -185,11 +187,12 @@ Full example available [here](examples/json-nested-stream.rs).
 
 ## Observing errors
 
-An error that happens mid-stream is yielded as an item, so a consumer that stops at the first
-one (`try_collect()`, or `?` inside a loop) silently ends up with a truncated result and no
-indication of why.
+An error that happens mid-stream is yielded as an item. `try_collect()`, and `?` inside a
+loop, stop at the first one and return it. `try_collect()` also drops the items read before
+it. A loop such as `while let Some(Ok(item)) = items.next().await` ends at the first error
+and drops the error.
 
-Use `on_error` to observe them. It is called for every error, both transport errors and
+Use `on_error` to observe errors. It is called for every error, both transport errors and
 decoding errors produced by the format itself:
 
 ```rust
@@ -211,8 +214,8 @@ filtered with `RUST_LOG=http_streams_core=off`. Both the log event and your `on_
 callback fire when the feature is enabled and a callback is set.
 
 Note that an error is not necessarily the end of the stream. The JSON Lines and CSV formats
-produce their decoding errors from a successfully framed line, so reading resumes with the next
-one; a malformed frame, by contrast, does end the stream.
+produce their decoding errors from a successfully framed line or record, so reading resumes with
+the next one; a malformed frame, by contrast, does end the stream.
 
 ## Observing progress
 
@@ -235,8 +238,8 @@ stopped reading early, which is otherwise invisible), and `failed`, which report
 instead, alongside the errors themselves. A stream that was built but never polled reports
 nothing at all.
 
-Set the filter to `RUST_LOG=reqwest_streams=debug,http_streams_core=debug` and long-running
-streams also report progress about once a second:
+Set the filter to `RUST_LOG=http_streams_core=debug` and long-running streams also report
+progress about once a second:
 
 ```text
 DEBUG http_streams_core::stream{format="json_array" status=200}: Streaming an HTTP body items=45 bytes=1295 elapsed_ms=510
@@ -253,11 +256,7 @@ event per body chunk.
 
 The target is `http_streams_core` rather than `reqwest_streams` because the accounting is
 shared with the server-side crate; the `direction` and `side` span fields tell the four cases
-apart. Name both targets in your filter, so that anything this crate logs itself stays visible:
-
-```text
-RUST_LOG=reqwest_streams=debug,http_streams_core=debug
-```
+apart.
 
 Progress is reported at most once a second by default, however many items the stream carries.
 `progress_interval` changes the interval, and `progress_items` adds a report every N items:
@@ -292,8 +291,9 @@ Note that `ReqwestStreamOptions::new()` does **not** limit object size: unlike t
 positional-argument methods, which make you choose, `max_obj_len` defaults to `usize::MAX`. Set
 it explicitly when reading from a source you do not control.
 
-Nothing is counted at all unless something is listening: with no `on_error`, no `on_progress`
-and no subscriber interested in `reqwest_streams`, the stream pipeline is left untouched.
+Items and bytes are counted only when an `on_error` or `on_progress` callback is set, or a
+subscriber is interested in `http_streams_core`. Otherwise the stream pipeline is left
+untouched.
 
 ## Need server support?
 

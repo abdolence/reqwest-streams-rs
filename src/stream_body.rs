@@ -101,9 +101,10 @@ impl ReqwestStreamBodyOptions {
 
     /// Registers a callback invoked for every error produced while encoding the body.
     ///
-    /// Worth more here than on the response side. When a request body errors, hyper aborts the
-    /// request and [`send`] returns a generic transport error with the original cause usually
-    /// flattened away, so this is often the only way to find out *what* failed.
+    /// An error in the body aborts the request. If the server has not answered yet, [`send`]
+    /// returns a transport error, and over HTTP/1.1 the body's error is in its `source()` chain.
+    /// Over HTTP/2, or once the response has started, the body's error is lost: this callback,
+    /// or the `tracing` feature, shows what failed.
     ///
     /// [`send`]: reqwest::RequestBuilder::send
     pub fn on_error<F>(mut self, handler: F) -> Self
@@ -155,8 +156,8 @@ impl ReqwestStreamBodyOptions {
 /// Streaming a *request* body is much less universally supported than streaming a response:
 ///
 /// 1. **The body cannot be replayed.** [`RequestBuilder::try_clone`] returns `None` for a
-///    streaming body, so retry middleware such as `reqwest-retry` cannot retry the
-///    request.
+///    streaming body. The `reqwest-retry` middleware fails such a request before sending it.
+///    Send streaming uploads through a client without that middleware.
 /// 2. **A redirect loses the upload.** `reqwest` cannot send a streamed body twice. By
 ///    default it follows a 301 or 302 answer to a `POST`, and a 303 answer to any method, with
 ///    a request that has no body: a `GET`, or a `HEAD` if the method was `HEAD`. Every other

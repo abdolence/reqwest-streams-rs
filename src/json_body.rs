@@ -50,8 +50,12 @@ pub trait JsonStreamRequest {
     ///
     /// The array is written into the envelope as the items arrive, as
     /// [`JsonArrayStreamFormat::with_envelope`] describes. A value on the way to `path` that is
-    /// not an object fails the request: `send` returns an error whose source is a
-    /// [`StreamErrorKind::CodecError`](crate::http_streams_core::StreamErrorKind::CodecError).
+    /// not an object fails the request, and `send` returns an error. Over HTTP/1.1 its
+    /// `source()` chain has a [`StreamBodyError`](crate::error::StreamBodyError) of kind
+    /// [`CodecError`](crate::error::StreamBodyKind::CodecError). Over HTTP/2 it does not. To
+    /// see what failed, build the body with
+    /// [`ReqwestStreamBody::with_options`](crate::ReqwestStreamBody::with_options) and set
+    /// `on_error`, or enable the `tracing` feature.
     ///
     /// ```rust,no_run
     /// use futures::stream;
