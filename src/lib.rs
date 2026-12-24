@@ -80,8 +80,8 @@
 //!
 //! **Read [`ReqwestStreamBody`]'s caveats before using this in anger.** Streaming a request
 //! body is much less universally supported than streaming a response: the body cannot be
-//! retried, a redirect silently sends an *empty* body, and buffering reverse proxies defeat
-//! the streaming entirely.
+//! retried, a redirect loses the upload, and buffering reverse proxies defeat the streaming
+//! entirely.
 //!
 //! More and complete examples available on the github in the examples directory.
 //!

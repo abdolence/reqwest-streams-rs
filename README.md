@@ -96,9 +96,8 @@ Streaming a *request* body is much less universally supported than streaming a r
 
 1. **The body cannot be replayed.** `try_clone()` returns `None`, so retry middleware cannot
    retry the request.
-2. **A redirect silently sends an empty body.** `reqwest` follows redirects through a layer
-   that substitutes a default body when the original cannot be cloned (an *empty* one, with no
-   error). **Use `redirect::Policy::none()` for streaming uploads.**
+2. **A redirect loses the upload.** `reqwest` cannot send a streamed body twice. **Use
+   `redirect::Policy::none()` for streaming uploads**, and treat a 3xx status as a failed upload.
 3. **Transfer-Encoding is chunked**, since no `Content-Length` can be computed. Some API
    gateways reject chunked request bodies. HTTP/2 is unaffected.
 4. **`Expect: 100-continue` is not supported** by hyper, so you may upload a great deal before

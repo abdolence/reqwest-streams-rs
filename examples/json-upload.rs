@@ -19,6 +19,15 @@ async fn ingest(req: Request) -> String {
     format!("received {} bytes", body.len())
 }
 
+// `error_for_status()` accepts a 3xx status.
+fn require_success(response: &reqwest::Response) -> Result<(), String> {
+    if response.status().is_success() {
+        Ok(())
+    } else {
+        Err(format!("upload failed with status {}", response.status()))
+    }
+}
+
 fn source_test_stream() -> impl stream::Stream<Item = MyTestStructure> {
     stream::iter((0..1000).map(|index| MyTestStructure {
         some_test_field: format!("item-{index}"),
@@ -34,8 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         axum::serve(listener, app).await.unwrap();
     });
 
-    // `redirect::Policy::none()` is not incidental. A streaming body cannot be replayed, and a
-    // redirect would be followed with an *empty* body and no error at all.
+    // A streamed body cannot be sent twice, so a redirect would lose the upload.
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
@@ -46,6 +54,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .json_array_stream_body(source_test_stream())
         .send()
         .await?;
+    require_success(&response)?;
     println!("json_array: {}", response.text().await?);
 
     // The same thing with options: coalesce small items into 8 KiB chunks rather than emitting
@@ -70,6 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .stream_body(body)
         .send()
         .await?;
+    require_success(&response)?;
     println!("json_nl: {}", response.text().await?);
 
     Ok(())

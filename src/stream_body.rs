@@ -157,11 +157,13 @@ impl ReqwestStreamBodyOptions {
 /// 1. **The body cannot be replayed.** [`RequestBuilder::try_clone`] returns `None` for a
 ///    streaming body, so retry middleware such as `reqwest-retry` cannot retry the
 ///    request.
-/// 2. **A redirect silently sends an empty body.** `reqwest` follows redirects through a
-///    middleware that substitutes a default body when the original cannot be cloned, and for
-///    `reqwest` that default is an *empty* body. A 307 or 308 on a streaming upload therefore
-///    arrives at the new location with nothing in it, and no error is reported. **Use
-///    [`redirect::Policy::none`] for streaming uploads** and handle redirects yourself.
+/// 2. **A redirect loses the upload.** `reqwest` cannot send a streamed body twice. By
+///    default it follows a 301 or 302 answer to a `POST`, and a 303 answer to any method, with
+///    a request that has no body: a `GET`, or a `HEAD` if the method was `HEAD`. Every other
+///    redirect returns the 3xx response to the caller. Neither is an error, unless the server
+///    closes the connection before it has read the body. A followed redirect can end in a 200,
+///    and [`Response::error_for_status`] accepts a 3xx. **Use [`redirect::Policy::none`] for
+///    streaming uploads**, and treat a 3xx status as a failed upload.
 /// 3. **Transfer-Encoding is chunked.** No `Content-Length` can be computed, so HTTP/1.1 uses
 ///    chunked encoding. Some API gateways reject chunked request bodies. HTTP/2 is unaffected.
 /// 4. **`Expect: 100-continue` is not supported.** hyper neither sends it nor waits for it, so
@@ -177,6 +179,7 @@ impl ReqwestStreamBodyOptions {
 /// [`RequestBuilder::try_clone`]: reqwest::RequestBuilder::try_clone
 /// [`RequestBuilder::timeout`]: reqwest::RequestBuilder::timeout
 /// [`redirect::Policy::none`]: reqwest::redirect::Policy::none
+/// [`Response::error_for_status`]: reqwest::Response::error_for_status
 pub struct ReqwestStreamBody {
     stream: BoxStream<'static, StreamBodyResult<Bytes>>,
     content_type: HeaderValue,

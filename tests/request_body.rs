@@ -303,6 +303,76 @@ mod wire {
         );
         assert_eq!(content_type, "application/json");
     }
+
+    #[tokio::test]
+    async fn a_redirect_does_not_resend_a_streamed_body() {
+        use axum::extract::Path;
+        use axum::http::{header, StatusCode};
+        use axum::routing::any;
+        use reqwest::Method;
+
+        async fn redirect(
+            Path(code): Path<u16>,
+            req: Request,
+        ) -> impl axum::response::IntoResponse {
+            axum::body::to_bytes(req.into_body(), usize::MAX)
+                .await
+                .expect("body must arrive");
+            let status = StatusCode::from_u16(code).expect("a status code from the table");
+            (status, [(header::LOCATION, "/target")])
+        }
+
+        async fn target(req: Request) -> String {
+            let method = req.method().clone();
+            let body = axum::body::to_bytes(req.into_body(), usize::MAX)
+                .await
+                .expect("body must arrive");
+            format!("{method} with {} bytes", body.len())
+        }
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/redirect/{code}", any(redirect))
+            .route("/target", any(target));
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        // The default redirect policy is what is under test.
+        let client = reqwest::Client::new();
+
+        for (method, code, followed) in [
+            (Method::POST, 301, true),
+            (Method::POST, 302, true),
+            (Method::POST, 303, true),
+            (Method::POST, 307, false),
+            (Method::POST, 308, false),
+            (Method::PUT, 301, false),
+            (Method::PUT, 302, false),
+            (Method::PUT, 303, true),
+            (Method::PUT, 307, false),
+            (Method::PUT, 308, false),
+        ] {
+            let response = client
+                .request(method.clone(), format!("http://{addr}/redirect/{code}"))
+                .json_array_stream_body(futures::stream::iter(items()))
+                .send()
+                .await
+                .expect("a redirect is not an error");
+
+            if followed {
+                assert_eq!(response.status(), StatusCode::OK, "{method} {code}");
+                assert_eq!(
+                    response.text().await.unwrap(),
+                    "GET with 0 bytes",
+                    "{method} {code}"
+                );
+            } else {
+                assert_eq!(response.status().as_u16(), code, "{method} {code}");
+            }
+        }
+    }
 }
 
 /// The pair working together: this crate uploads, `axum-streams` receives.
