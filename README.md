@@ -97,8 +97,8 @@ Streaming a *request* body is much less universally supported than streaming a r
 1. **The body cannot be replayed.** `try_clone()` returns `None`, so retry middleware cannot
    retry the request.
 2. **A redirect silently sends an empty body.** `reqwest` follows redirects through a layer
-   that substitutes a default body when the original cannot be cloned — an *empty* one, with no
-   error. **Use `redirect::Policy::none()` for streaming uploads.**
+   that substitutes a default body when the original cannot be cloned (an *empty* one, with no
+   error). **Use `redirect::Policy::none()` for streaming uploads.**
 3. **Transfer-Encoding is chunked**, since no `Content-Length` can be computed. Some API
    gateways reject chunked request bodies. HTTP/2 is unaffected.
 4. **`Expect: 100-continue` is not supported** by hyper, so you may upload a great deal before
@@ -110,7 +110,7 @@ Streaming a *request* body is much less universally supported than streaming a r
    `RequestBuilder::timeout`.
 
 Errors from your source stream abort the request. When that happens hyper usually flattens the
-cause away, so `send()` returns a generic transport error — `ReqwestStreamBodyOptions::on_error`
+cause away, so `send()` returns a generic transport error. `ReqwestStreamBodyOptions::on_error`
 is often the only way to see what actually failed.
 
 ## Bytes and text
@@ -187,7 +187,7 @@ Full example available [here](examples/json-nested-stream.rs).
 ## Observing errors
 
 An error that happens mid-stream is yielded as an item, so a consumer that stops at the first
-one — `try_collect()`, or `?` inside a loop — silently ends up with a truncated result and no
+one (`try_collect()`, or `?` inside a loop) silently ends up with a truncated result and no
 indication of why.
 
 Use `on_error` to observe them. It is called for every error, both transport errors and
@@ -284,10 +284,10 @@ The same accounting is available without tracing, for metrics:
 ```
 
 `items` counts the objects successfully decoded, so an item that failed to decode is not
-counted, and an item is whatever the format produces: for the Arrow format that is a
-`RecordBatch`, not a row. `bytes` counts what reqwest handed over, which is *after* transfer-
-and content-decoding. With reqwest's `gzip` or `brotli` features enabled that is the
-decompressed size, not the size on the wire.
+counted, and an item is whatever the format produces: for the Arrow format that is a whole
+`RecordBatch`, however many rows it holds. `bytes` counts what reqwest handed over, which is
+*after* transfer- and content-decoding. With reqwest's `gzip` or `brotli` features enabled that
+is the decompressed size.
 
 Note that `ReqwestStreamOptions::new()` does **not** limit object size: unlike the
 positional-argument methods, which make you choose, `max_obj_len` defaults to `usize::MAX`. Set
